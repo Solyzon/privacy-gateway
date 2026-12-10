@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -40,5 +41,36 @@ func TestUsageJournalKeepsTokensQuotaAndAccount(t *testing.T) {
 	}
 	if !json.Valid([]byte(record)) {
 		t.Fatal("record n'est pas du JSON")
+	}
+}
+
+func TestUsageJournalKeepsRowsWhenTheDatabaseFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	l, err := openUsage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.db.Exec("drop table requests")
+	l.write(usageEntry{Path: "/v1/messages"}, time.Unix(1, 0))
+	if _, err := os.Stat(l.pending); err != nil {
+		t.Fatal("la ligne n'a pas été mise de côté")
+	}
+	l.db.Exec(usageSchema)
+	l.write(usageEntry{Path: "/v1/messages"}, time.Unix(2, 0))
+	var count int
+	l.db.QueryRow("select count(*) from requests").Scan(&count)
+	if count != 2 {
+		t.Fatalf("%d lignes au lieu de 2 après reprise", count)
+	}
+	if _, err := os.Stat(l.pending); !os.IsNotExist(err) {
+		t.Fatal("le fichier de secours n'a pas été vidé")
+	}
+}
+
+func TestUsageJournalReadsCodexUsage(t *testing.T) {
+	var e usageEntry
+	e.observeEvent([]byte(`data: {"type":"response.completed","response":{"id":"resp_1","model":"gpt-5","status":"completed","usage":{"input_tokens":50,"input_tokens_details":{"cached_tokens":40},"output_tokens":9}}}`))
+	if e.Model != "gpt-5" || e.Usage["output_tokens"] != float64(9) || e.Usage["cache_read_input_tokens"] != float64(40) {
+		t.Fatalf("usage Codex mal lu : %+v", e)
 	}
 }

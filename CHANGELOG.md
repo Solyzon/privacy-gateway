@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Une requête que la base refuse est gardée de côté puis enregistrée à la suivante.
+- Les tokens des requêtes Codex sont enregistrés.
+
 ## 0.3.0
 
 - Chaque requête est enregistrée dans `usage.db` : modèle, tokens, compte, quotas 5 h et 7 j, IP d'Anthropic, durées et en-têtes, sans aucun contenu.

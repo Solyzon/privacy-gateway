@@ -86,7 +86,13 @@ func (e *usageEntry) observe(payload []byte) {
 		Delta      struct {
 			StopReason string `json:"stop_reason"`
 		} `json:"delta"`
-		Usage map[string]any `json:"usage"`
+		Usage    map[string]any `json:"usage"`
+		Response struct {
+			ID     string         `json:"id"`
+			Model  string         `json:"model"`
+			Status string         `json:"status"`
+			Usage  map[string]any `json:"usage"`
+		} `json:"response"`
 	}
 	if json.Unmarshal(payload, &event) != nil {
 		return
@@ -111,6 +117,12 @@ func (e *usageEntry) observe(payload []byte) {
 	case "message":
 		e.MessageID, e.Model, e.StopReason = event.ID, event.Model, event.StopReason
 		merge(event.Usage)
+	case "response.completed", "response.incomplete", "response.failed":
+		e.MessageID, e.Model, e.StopReason = event.Response.ID, event.Response.Model, event.Response.Status
+		merge(event.Response.Usage)
+		if details, ok := event.Response.Usage["input_tokens_details"].(map[string]any); ok {
+			e.Usage["cache_read_input_tokens"] = details["cached_tokens"]
+		}
 	}
 }
 
@@ -150,6 +162,7 @@ type usageLog struct {
 	mu      sync.Mutex
 	db      *sql.DB
 	machine string
+	pending string
 }
 
 func openUsage(path string) (*usageLog, error) {
@@ -163,7 +176,7 @@ func openUsage(path string) (*usageLog, error) {
 		return nil, err
 	}
 	machine, _ := os.Hostname()
-	return &usageLog{db: db, machine: machine}, nil
+	return &usageLog{db: db, machine: machine, pending: strings.TrimSuffix(path, ".db") + "-pending.jsonl"}, nil
 }
 
 func account(request map[string]any) any {
@@ -194,14 +207,49 @@ func tokens(u map[string]any, key string) any {
 	return nil
 }
 
+type pendingRow struct {
+	Entry   usageEntry `json:"entry"`
+	Started int64      `json:"started"`
+}
+
 func (l *usageLog) write(e usageEntry, started time.Time) {
 	if l == nil {
 		return
 	}
-	record, _ := json.Marshal(e)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.db.Exec(`insert or ignore into requests values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if err := l.insert(e, started); err != nil {
+		line, _ := json.Marshal(pendingRow{Entry: e, Started: started.UnixNano()})
+		if f, ferr := os.OpenFile(l.pending, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); ferr == nil {
+			f.Write(append(line, '\n'))
+			f.Close()
+		}
+		fmt.Fprintln(os.Stderr, "usage.db :", err)
+		return
+	}
+	l.replay()
+}
+
+func (l *usageLog) replay() {
+	raw, err := os.ReadFile(l.pending)
+	if err != nil {
+		return
+	}
+	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
+		var row pendingRow
+		if json.Unmarshal(line, &row) != nil {
+			continue
+		}
+		if l.insert(row.Entry, time.Unix(0, row.Started)) != nil {
+			return
+		}
+	}
+	os.Remove(l.pending)
+}
+
+func (l *usageLog) insert(e usageEntry, started time.Time) error {
+	record, _ := json.Marshal(e)
+	_, err := l.db.Exec(`insert or ignore into requests values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		fmt.Sprintf("%s:%d", l.machine, started.UnixNano()), l.machine, float64(started.UnixNano())/1e9,
 		e.Method, e.Path, e.Session, e.Status, e.Ms, e.FirstByteMs, e.ConnectMs, e.RemoteAddr, e.ConnReused,
 		e.RequestBytes, e.ResponseBytes, e.Model, e.MessageID, e.StopReason,
@@ -213,4 +261,5 @@ func (l *usageLog) write(e usageEntry, started time.Time) {
 		header(e.ResponseHeaders, "anthropic-ratelimit-unified-7d-utilization"),
 		header(e.ResponseHeaders, "anthropic-ratelimit-unified-status"),
 		header(e.ResponseHeaders, "anthropic-ratelimit-unified-representative-claim"))
+	return err
 }
