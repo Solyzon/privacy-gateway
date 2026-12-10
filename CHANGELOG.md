@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0
+
+- Chaque requête est enregistrée dans `usage.db` : modèle, tokens, compte, quotas 5 h et 7 j, IP d'Anthropic, durées et en-têtes, sans aucun contenu.
 ## 0.2.0
 
 - Les noms de personnes ne sont plus masqués, plus aucun repère `SZ_NAME_` n'est produit.

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -79,6 +80,7 @@ type Gateway struct {
 	masker   *mask.Masker
 	client   *http.Client
 	log      *statusLog
+	usage    *usageLog
 	sessions *sessions
 	tables   *tables
 	canary   string
@@ -124,11 +126,16 @@ func New(cfg Config) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
+	usage, err := openUsage(filepath.Join(cfg.Home, "usage.db"))
+	if err != nil {
+		return nil, err
+	}
 	return &Gateway{
 		cfg:      cfg,
 		masker:   mask.New(key),
 		client:   &http.Client{Transport: transport},
 		log:      &statusLog{path: filepath.Join(cfg.Home, "status.log")},
+		usage:    usage,
 		sessions: newSessions(filepath.Join(cfg.Home, "sessions")),
 		tables:   tbl,
 		canary:   hex.EncodeToString(canary),
@@ -159,10 +166,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	entry := logEntry{Method: r.Method, Path: r.URL.Path}
+	usage := usageEntry{Method: r.Method, Path: r.URL.Path, RequestHeaders: headerMap(r.Header)}
 	defer func() {
 		entry.Time = started.UTC().Format(time.RFC3339)
 		entry.Ms = time.Since(started).Milliseconds()
 		g.log.write(entry)
+		usage.Time = started.UTC().Format(time.RFC3339Nano)
+		usage.Ms, usage.Status, usage.Session = entry.Ms, entry.Status, entry.Session
+		if usage.Error == "" {
+			usage.Error = entry.Error
+		}
+		g.usage.write(usage, started)
 	}()
 
 	dest := g.route(r)
@@ -219,6 +233,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.sessions.notice(id, tbl.Entries(), body.Attachments(raw))
 		}
 		original = raw
+		usage.RequestBytes = len(raw)
+		usage.Request = requestFacts(raw)
 		payload = bytes.NewReader(out)
 	}
 
@@ -234,6 +250,19 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	req.Header.Set("Accept-Encoding", "identity")
+	var connectStart time.Time
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		ConnectStart: func(string, string) { connectStart = time.Now() },
+		ConnectDone: func(string, string, error) {
+			if !connectStart.IsZero() {
+				usage.ConnectMs = time.Since(connectStart).Milliseconds()
+			}
+		},
+		GotConn: func(info httptrace.GotConnInfo) {
+			usage.RemoteAddr, usage.ConnReused = info.Conn.RemoteAddr().String(), info.Reused
+		},
+		GotFirstResponseByte: func() { usage.FirstByteMs = time.Since(started).Milliseconds() },
+	}))
 	resp, err := g.client.Do(req)
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -247,6 +276,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	entry.Status = resp.StatusCode
+	usage.ResponseHeaders = headerMap(resp.Header)
 	for k, v := range resp.Header {
 		if !hopHeaders[k] {
 			w.Header()[k] = v
@@ -266,13 +296,15 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if dest.api == responsesAPI {
 			u = stream.NewResponses(table)
 		}
-		relayEvents(w, src, u)
+		usage.ResponseBytes = relayEvents(w, src, u, usage.observeEvent)
 	case table != nil && strings.HasPrefix(contentType, "application/json"):
 		raw, err := io.ReadAll(src)
 		if err != nil {
 			entry.Status = http.StatusBadGateway
 			return
 		}
+		usage.ResponseBytes = int64(len(raw))
+		usage.observe(raw)
 		if resp.StatusCode >= 400 {
 			entry.Error = errorKind(raw, table)
 			entry.Shape = shape(r.Header, original)
@@ -288,15 +320,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", n)
 		}
 		w.WriteHeader(resp.StatusCode)
-		copyFlushing(w, src)
+		usage.ResponseBytes = copyFlushing(w, src)
 	}
 }
 
-func relayEvents(w http.ResponseWriter, r io.Reader, u unmasker) {
+func relayEvents(w http.ResponseWriter, r io.Reader, u unmasker, observe func([]byte)) int64 {
 	flusher, _ := w.(http.Flusher)
 	reader := bufio.NewReaderSize(r, 64<<10)
 	var event bytes.Buffer
+	var total int64
 	emit := func() {
+		observe(event.Bytes())
 		w.Write(u.Event(event.Bytes()))
 		w.Write([]byte("\n\n"))
 		event.Reset()
@@ -306,6 +340,7 @@ func relayEvents(w http.ResponseWriter, r io.Reader, u unmasker) {
 	}
 	for {
 		line, err := reader.ReadBytes('\n')
+		total += int64(len(line))
 		trimmed := bytes.TrimRight(line, "\r\n")
 		if len(trimmed) > 0 {
 			if event.Len() > 0 {
@@ -319,16 +354,18 @@ func relayEvents(w http.ResponseWriter, r io.Reader, u unmasker) {
 			if event.Len() > 0 {
 				emit()
 			}
-			return
+			return total
 		}
 	}
 }
 
-func copyFlushing(w http.ResponseWriter, r io.Reader) {
+func copyFlushing(w http.ResponseWriter, r io.Reader) int64 {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32<<10)
+	var total int64
 	for {
 		n, err := r.Read(buf)
+		total += int64(n)
 		if n > 0 {
 			w.Write(buf[:n])
 			if flusher != nil {
@@ -336,7 +373,7 @@ func copyFlushing(w http.ResponseWriter, r io.Reader) {
 			}
 		}
 		if err != nil {
-			return
+			return total
 		}
 	}
 }
