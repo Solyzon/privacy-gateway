@@ -16,14 +16,16 @@ type heldDelta struct {
 }
 
 type Responses struct {
+	Reveals
 	table   *mask.Table
 	pending map[string]heldDelta
 	order   []string
 	items   map[string]bool
+	tools   map[string]string
 }
 
 func NewResponses(table *mask.Table) *Responses {
-	return &Responses{table: table, pending: map[string]heldDelta{}, items: map[string]bool{}}
+	return &Responses{Reveals: Reveals{table: table}, table: table, pending: map[string]heldDelta{}, items: map[string]bool{}, tools: map[string]string{}}
 }
 
 type responsesEvent struct {
@@ -42,8 +44,11 @@ type responsesEvent struct {
 
 func (u *Responses) jsonItem(id string) bool { return u.items[id] }
 
-func (u *Responses) unmask(asJSON bool, s string) string {
-	if asJSON {
+func (u *Responses) unmask(id, s string) string {
+	if tool := u.tools[id]; tool != "" {
+		u.note(tool, s)
+	}
+	if u.jsonItem(id) {
 		return u.table.UnmaskJSON(s)
 	}
 	return u.table.Unmask(s)
@@ -60,7 +65,7 @@ func (u *Responses) flush(itemID string, sequence int) []byte {
 		}
 		delete(u.pending, key)
 		id := key[:strings.LastIndexByte(key, '/')]
-		ev := map[string]any{"type": h.kind, "sequence_number": sequence, "item_id": id, "output_index": h.outputIndex, "delta": u.unmask(u.jsonItem(id), h.text)}
+		ev := map[string]any{"type": h.kind, "sequence_number": sequence, "item_id": id, "output_index": h.outputIndex, "delta": u.unmask(id, h.text)}
 		if h.content != nil {
 			ev["content_index"] = *h.content
 		}
@@ -91,6 +96,9 @@ func (u *Responses) Event(ev []byte) []byte {
 	}
 	if e.Type == "response.output_item.added" && e.Item != nil {
 		u.items[e.Item.ID] = e.Item.Type == "function_call" || (e.Item.Type == "custom_tool_call" && e.Item.Name != "apply_patch")
+		if strings.HasSuffix(e.Item.Type, "_call") {
+			u.tools[e.Item.ID] = e.Item.Name
+		}
 	}
 	if strings.HasSuffix(e.Type, ".delta") && e.Delta != nil && e.ItemID != "" {
 		key := e.ItemID + "/"
@@ -103,7 +111,7 @@ func (u *Responses) Event(ev []byte) []byte {
 		if loc := partial.FindStringIndex(s); loc != nil {
 			cut = loc[0]
 		}
-		out := u.unmask(u.jsonItem(e.ItemID), s[:cut])
+		out := u.unmask(e.ItemID, s[:cut])
 		if cut < len(s) {
 			if !had {
 				u.order = append(u.order, key)

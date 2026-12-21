@@ -16,18 +16,39 @@ type held struct {
 	text, kind string
 }
 
+type Reveals struct {
+	table *mask.Table
+	count map[string]int
+}
+
+func (r *Reveals) note(tool, text string) {
+	for _, kind := range r.table.Kinds(text) {
+		if r.count == nil {
+			r.count = map[string]int{}
+		}
+		r.count[tool+" "+string(kind)]++
+	}
+}
+
+func (r *Reveals) Revealed() map[string]int { return r.count }
+
 type Unmasker struct {
+	Reveals
 	table   *mask.Table
 	pending map[int]held
+	tools   map[int]string
 }
 
 func New(table *mask.Table) *Unmasker {
-	return &Unmasker{table: table, pending: map[int]held{}}
+	return &Unmasker{Reveals: Reveals{table: table}, table: table, pending: map[int]held{}, tools: map[int]string{}}
 }
 
 type event struct {
 	Type  string `json:"type"`
 	Index int    `json:"index"`
+	Block struct {
+		Name string `json:"name"`
+	} `json:"content_block"`
 	Delta struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
@@ -35,8 +56,9 @@ type event struct {
 	} `json:"delta"`
 }
 
-func (u *Unmasker) unmask(kind, s string) string {
+func (u *Unmasker) unmask(index int, kind, s string) string {
 	if kind == "input_json_delta" {
+		u.note(u.tools[index], s)
 		return u.table.UnmaskJSON(s)
 	}
 	return u.table.Unmask(s)
@@ -72,6 +94,8 @@ func (u *Unmasker) Event(ev []byte) []byte {
 		return ev
 	}
 	switch e.Type {
+	case "content_block_start":
+		u.tools[e.Index] = e.Block.Name
 	case "content_block_delta":
 		field, ok := fields[e.Delta.Type]
 		if !ok {
@@ -87,7 +111,7 @@ func (u *Unmasker) Event(ev []byte) []byte {
 		if loc := partial.FindStringIndex(s); loc != nil {
 			cut = loc[0]
 		}
-		out := u.unmask(e.Delta.Type, s[:cut])
+		out := u.unmask(e.Index, e.Delta.Type, s[:cut])
 		if cut < len(s) {
 			u.pending[e.Index] = held{text: s[cut:], kind: e.Delta.Type}
 		} else {
@@ -109,7 +133,7 @@ func (u *Unmasker) Event(ev []byte) []byte {
 			return ev
 		}
 		delete(u.pending, e.Index)
-		flush := deltaEvent(e.Index, rest.kind, u.unmask(rest.kind, rest.text))
+		flush := deltaEvent(e.Index, rest.kind, u.unmask(e.Index, rest.kind, rest.text))
 		return append(append(flush, '\n', '\n'), ev...)
 	}
 	return ev

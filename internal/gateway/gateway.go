@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,7 +75,10 @@ func masked(r *http.Request, t target) bool {
 	return r.URL.Path == "/v1/messages" || r.URL.Path == "/v1/messages/count_tokens"
 }
 
-type unmasker interface{ Event([]byte) []byte }
+type unmasker interface {
+	Event([]byte) []byte
+	Revealed() map[string]int
+}
 
 type Gateway struct {
 	cfg      Config
@@ -95,12 +100,60 @@ func LoadKey(home string) ([]byte, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	if err == nil {
+		aside := fmt.Sprintf("%s%s%d", path, DamagedKey, time.Now().Unix())
+		if err := os.Rename(path, aside); err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "clé de %d octets au lieu de 32, gardée dans %s, une nouvelle est créée\n", len(key), aside)
+	}
 	key = make([]byte, 32)
 	rand.Read(key)
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
 	}
-	return key, os.WriteFile(path, key, 0o600)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, key, 0o600); err != nil {
+		return nil, err
+	}
+	return key, os.Rename(tmp, path)
+}
+
+const DamagedKey = ".damaged-"
+
+func (g *Gateway) Maintain(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		g.tables.prune()
+		g.sessions.prune()
+		g.usage.checkpoint()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func loopback(host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+func foreign(r *http.Request) bool {
+	if !loopback(r.Host) {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err != nil || !loopback(u.Host)
 }
 
 func New(cfg Config) (*Gateway, error) {
@@ -155,6 +208,10 @@ func (g *Gateway) healthy() bool {
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if foreign(r) {
+		apiError(w, http.StatusForbidden, "permission_error", "only local tools may use this address, nothing was sent")
+		return
+	}
 	if r.URL.Path == "/healthz" {
 		if !g.healthy() {
 			http.Error(w, `{"status":"canary leaked"}`, http.StatusServiceUnavailable)
@@ -214,7 +271,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		entry.Masked = counts(tbl.Entries())
-		for _, f := range body.Attachments(raw) {
+		attachments := body.Attachments(raw)
+		for _, f := range attachments {
 			if entry.Unmasked == nil {
 				entry.Unmasked = map[string]int{}
 			}
@@ -226,11 +284,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if dest.api == anthropicAPI && r.URL.Path == "/v1/messages" {
-			id := body.SessionID(raw)
-			if id == "" {
-				id = session
-			}
-			g.sessions.notice(id, tbl.Entries(), body.Attachments(raw))
+			g.sessions.notice(session, tbl.Entries(), attachments)
 		}
 		original = raw
 		usage.RequestBytes = len(raw)
@@ -297,6 +351,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			u = stream.NewResponses(table)
 		}
 		usage.ResponseBytes = relayEvents(w, src, u, usage.observeEvent)
+		entry.Revealed = u.Revealed()
 	case table != nil && strings.HasPrefix(contentType, "application/json"):
 		raw, err := io.ReadAll(src)
 		if err != nil {
@@ -397,6 +452,7 @@ type logEntry struct {
 	Masked   map[string]int `json:"masked,omitempty"`
 	Error    string         `json:"error,omitempty"`
 	Unmasked map[string]int `json:"unmasked,omitempty"`
+	Revealed map[string]int `json:"revealed,omitempty"`
 	Shape    []string       `json:"shape,omitempty"`
 }
 

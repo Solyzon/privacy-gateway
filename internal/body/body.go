@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/Solyzon/privacy-gateway/internal/mask"
@@ -145,7 +146,7 @@ func (n *node) field(key string) *node {
 func (n *node) strings(key string, visit func(n *node, key string)) {
 	switch n.kind {
 	case 's':
-		if !strings.HasPrefix(n.text, "data:") {
+		if !opaqueData(n.text) {
 			visit(n, key)
 		}
 	case 'a':
@@ -162,6 +163,18 @@ func (n *node) strings(key string, visit func(n *node, key string)) {
 			}
 		}
 	}
+}
+
+var dataURL = regexp.MustCompile(`^data:(?:[A-Za-z0-9.+\-]+/[A-Za-z0-9.+\-]+)?(?:;[A-Za-z0-9.+\-_=]+)*;base64,`)
+
+func opaqueData(s string) bool {
+	if !strings.HasPrefix(s, "data:") {
+		return false
+	}
+	loc := dataURL.FindStringIndex(s)
+	return loc != nil && !strings.ContainsFunc(s[loc[1]:], func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("+/=-_\r\n", r))
+	})
 }
 
 func encode(s string) []byte {
@@ -327,7 +340,7 @@ func Attachments(b []byte) []Attachment {
 				}
 			}
 			for _, v := range n.values {
-				if v.kind == 's' && strings.HasPrefix(v.text, "data:") {
+				if v.kind == 's' && opaqueData(v.text) {
 					media := strings.TrimPrefix(v.text[:strings.IndexAny(v.text+";,", ";,")], "data:")
 					out = append(out, Attachment{Kind: attachmentKind(media), Hash: digest(v.text)})
 				}

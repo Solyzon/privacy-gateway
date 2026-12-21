@@ -14,7 +14,10 @@ import (
 
 const remaskMinLength = 8
 
-var Placeholder = regexp.MustCompile(`SZ_[A-Z]+_[0-9a-f]{12}`)
+var (
+	Placeholder     = regexp.MustCompile(`SZ_[A-Z]+_[0-9a-f]{12}`)
+	onlyPlaceholder = regexp.MustCompile(`^` + Placeholder.String() + `$`)
+)
 
 type Finding struct {
 	Start, End int
@@ -35,7 +38,7 @@ type Masker struct {
 }
 
 func New(key []byte) *Masker {
-	return &Masker{key: key, cache: newFindCache(20000)}
+	return &Masker{key: key, cache: newFindCache(60000)}
 }
 
 func (m *Masker) token(kind Kind, value string) string {
@@ -49,7 +52,16 @@ func (m *Masker) find(text string) []Finding {
 		return found
 	}
 	var spans []Finding
+	lower, digits := strings.ToLower(text), 0
+	for i := range len(text) {
+		if text[i] >= '0' && text[i] <= '9' {
+			digits++
+		}
+	}
 	for _, r := range rules {
+		if !r.possible(lower, digits) {
+			continue
+		}
 		for _, loc := range r.re.FindAllStringSubmatchIndex(text, -1) {
 			start, end := loc[2*r.value], loc[2*r.value+1]
 			if start < 0 {
@@ -70,7 +82,7 @@ func (m *Masker) find(text string) []Finding {
 		}
 	}
 	spans = append(spans, personalFindings(text)...)
-	spans = slices.DeleteFunc(spans, func(f Finding) bool { return f.Kind == Name })
+	spans = slices.DeleteFunc(spans, func(f Finding) bool { return f.Kind == Name || onlyPlaceholder.MatchString(f.Value) })
 	sort.SliceStable(spans, func(a, b int) bool {
 		if spans[a].Start != spans[b].Start {
 			return spans[a].Start < spans[b].Start
@@ -157,6 +169,19 @@ func (t *Table) Records() []Record {
 
 func (t *Table) Added() int { return t.added }
 
+func (t *Table) Kinds(text string) []Kind {
+	if !strings.Contains(text, "SZ_") {
+		return nil
+	}
+	var out []Kind
+	for _, tok := range Placeholder.FindAllString(text, -1) {
+		if e, ok := t.entries[tok]; ok {
+			out = append(out, e.Kind)
+		}
+	}
+	return out
+}
+
 func (t *Table) Learn(text string) {
 	for _, f := range t.m.find(text) {
 		t.add(f.Kind, f.Value, f.Name)
@@ -230,7 +255,7 @@ func (t *Table) unmask(text string, encode func(string) string) string {
 	}
 	return Placeholder.ReplaceAllStringFunc(text, func(tok string) string {
 		if v, ok := t.backward[tok]; ok {
-			return encode(v)
+			return encode(t.Unmask(v))
 		}
 		return tok
 	})
@@ -263,7 +288,7 @@ func newFindCache(limit int) *findCache {
 	return &findCache{limit: limit, current: map[[32]byte][]Finding{}, previous: map[[32]byte][]Finding{}}
 }
 
-const cacheMinLength = 256
+const cacheMinLength = 32
 
 func (c *findCache) get(text string) ([]Finding, bool) {
 	if len(text) < cacheMinLength {

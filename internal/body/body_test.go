@@ -122,6 +122,24 @@ func TestAddSystemNote(t *testing.T) {
 	}
 }
 
+func TestTextStartingLikeADataURLIsMasked(t *testing.T) {
+	for _, text := range []string{
+		`data: DB_PASSWORD=correcthorse`,
+		`data:\nDB_PASSWORD=correcthorse`,
+		`data:image/png;base64,iVBOR DB_PASSWORD=correcthorse`,
+		`data:text/plain,\nDB_PASSWORD=correcthorse`,
+	} {
+		in := `{"messages":[{"role":"user","content":"` + text + `"}]}`
+		out, _, err := MaskRequest([]byte(in), masker())
+		if err != nil || strings.Contains(string(out), "correcthorse") {
+			t.Errorf("left in clear: %s %v", out, err)
+		}
+		if files := Attachments([]byte(in)); len(files) != 0 {
+			t.Errorf("text counted as an attachment: %+v", files)
+		}
+	}
+}
+
 func TestAttachmentsAreListed(t *testing.T) {
 	in := `{"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0x"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}}]}],"input":[{"type":"input_image","image_url":"data:image/jpeg;base64,/9j/sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA"}]}`
 	got := Attachments([]byte(in))

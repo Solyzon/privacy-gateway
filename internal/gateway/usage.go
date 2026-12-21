@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -137,6 +139,7 @@ func (e *usageEntry) observeEvent(event []byte) {
 const usageSchema = `
 pragma journal_mode = wal;
 pragma busy_timeout = 5000;
+pragma journal_size_limit = 67108864;
 create table if not exists requests (
 	uid text primary key,
 	machine text not null,
@@ -166,6 +169,13 @@ type usageLog struct {
 }
 
 func openUsage(path string) (*usageLog, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -177,6 +187,28 @@ func openUsage(path string) (*usageLog, error) {
 	}
 	machine, _ := os.Hostname()
 	return &usageLog{db: db, machine: machine, pending: strings.TrimSuffix(path, ".db") + "-pending.jsonl"}, nil
+}
+
+func (l *usageLog) checkpoint() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := l.db.Exec("pragma wal_checkpoint(truncate)"); err != nil {
+		fmt.Fprintln(os.Stderr, "usage.db :", err)
+	}
+}
+
+func LastRequests(path string) (func(session string) time.Time, func() error, error) {
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		return nil, nil, err
+	}
+	return func(session string) time.Time {
+		var at sql.NullFloat64
+		if db.QueryRow("select max(at) from requests where session = ?", session).Scan(&at) != nil || !at.Valid {
+			return time.Time{}
+		}
+		return time.UnixMilli(int64(at.Float64 * 1000))
+	}, db.Close, nil
 }
 
 func account(request map[string]any) any {

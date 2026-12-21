@@ -35,6 +35,8 @@ type Env struct {
 	Codex         func() (used bool, provider string)
 	GatewayPID    string
 	StatusLog     string
+	DamagedKeys   []string
+	LastRequest   func(session string) time.Time
 	Now           time.Time
 	ClaudeSession func(pid string) (id string, started time.Time, ok bool)
 }
@@ -62,6 +64,10 @@ func Run(e Env) []Finding {
 		add("shell", false, "ANTHROPIC_BASE_URL vaut %q dans l'environnement du shell, qui passe avant les réglages", e.ProcessURL)
 	}
 
+	if len(e.DamagedKeys) > 0 {
+		add("key", false, "clé des repères abîmée puis remplacée, les tables d'avant ne se relisent plus : %s", strings.Join(e.DamagedKeys, ", "))
+	}
+
 	if used, provider := e.Codex(); used {
 		add("codex", provider == "privacy-gateway", "model_provider de ~/.codex/config.toml : %q, \"privacy-gateway\" attendu", provider)
 	}
@@ -74,7 +80,6 @@ func Run(e Env) []Finding {
 	} else {
 		toAnthropic := set(anthropic)
 		toOpenAI := set(openai)
-		seen := sessionsSeen(e.StatusLog)
 		direct, browsers, routed := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, c := range conns {
 			if c.PID == e.GatewayPID {
@@ -84,23 +89,23 @@ func Run(e Env) []Finding {
 			if !toAnthropic[c.Remote] && !(codex && toOpenAI[c.Remote]) {
 				continue
 			}
-			if browser.MatchString(c.Command) {
+			if browser.MatchString(c.Command) || desktop.MatchString(c.Command) {
 				browsers[c.Command] = true
 				continue
 			}
 			label := c.Command
-			if version.MatchString(label) {
-				if id, started, ok := e.ClaudeSession(c.PID); ok && !seen[id].Before(started) {
+			if cli.MatchString(label) {
+				if id, started, ok := e.ClaudeSession(c.PID); ok && !e.LastRequest(id).Before(started) {
 					routed[c.PID] = true
 					continue
 				}
-				label = "Claude Code " + label
+				label = strings.TrimSpace("Claude Code " + strings.TrimPrefix(label, "claude"))
 			}
 			direct[fmt.Sprintf("%s (pid %s)", label, c.PID)] = true
 		}
 		outside := ""
 		if len(browsers) > 0 {
-			outside = ", navigateur hors périmètre : " + strings.Join(sorted(browsers), ", ")
+			outside = ", navigateur ou application de bureau hors périmètre : " + strings.Join(sorted(browsers), ", ")
 		}
 		switch n := len(routed); {
 		case n == 1:
@@ -118,12 +123,14 @@ func Run(e Env) []Finding {
 	total, failed := errorRate(e.StatusLog, e.Now.Add(-24*time.Hour))
 	ok := total < 20 || failed*100 <= total
 	add("errors", ok, "%d erreurs 400 ou 5xx sur %d requêtes de messages ou de réponses en 24 h", failed, total)
+	add("reveals", true, "valeurs remises dans des appels d'outils en 24 h : %s", reveals(e.StatusLog, e.Now.Add(-24*time.Hour)))
 	return out
 }
 
 var (
 	browser = regexp.MustCompile(`(?i)chrome|safari|firefox|arc|brave|edge|opera|vivaldi|webkit|orion`)
-	version = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	desktop = regexp.MustCompile(`^Claude( |$)`)
+	cli     = regexp.MustCompile(`^(?:claude|\d+\.\d+\.\d+)$`)
 )
 
 func set(values []string) map[string]bool {
@@ -143,54 +150,72 @@ func sorted(m map[string]bool) []string {
 	return out
 }
 
-func sessionsSeen(path string) map[string]time.Time {
-	out := map[string]time.Time{}
-	f, err := os.Open(path)
-	if err != nil {
-		return out
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		var e struct {
-			Time    string `json:"time"`
-			Session string `json:"session"`
-		}
-		if json.Unmarshal(scanner.Bytes(), &e) != nil || e.Session == "" {
+type logLine struct {
+	Time     string         `json:"time"`
+	Path     string         `json:"path"`
+	Status   int            `json:"status"`
+	Revealed map[string]int `json:"revealed"`
+}
+
+func eachLine(path string, since time.Time, visit func(logLine)) {
+	for _, name := range []string{path + ".1", path} {
+		f, err := os.Open(name)
+		if err != nil {
 			continue
 		}
-		if t, err := time.Parse(time.RFC3339, e.Time); err == nil && t.After(out[e.Session]) {
-			out[e.Session] = t
+		scanner := bufio.NewScanner(f)
+		scanner.Buffer(nil, 1<<20)
+		for scanner.Scan() {
+			var e logLine
+			if json.Unmarshal(scanner.Bytes(), &e) != nil {
+				continue
+			}
+			if t, err := time.Parse(time.RFC3339, e.Time); err == nil && !t.Before(since) {
+				visit(e)
+			}
 		}
+		f.Close()
 	}
-	return out
 }
 
 func errorRate(path string, since time.Time) (total, failed int) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, 0
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		var e struct {
-			Time   string `json:"time"`
-			Path   string `json:"path"`
-			Status int    `json:"status"`
-		}
-		if json.Unmarshal(scanner.Bytes(), &e) != nil || (e.Path != "/v1/messages" && !strings.HasSuffix(e.Path, "/responses")) {
-			continue
-		}
-		if t, err := time.Parse(time.RFC3339, e.Time); err != nil || t.Before(since) {
-			continue
+	eachLine(path, since, func(e logLine) {
+		if e.Path != "/v1/messages" && !strings.HasSuffix(e.Path, "/responses") {
+			return
 		}
 		total++
 		if e.Status == 400 || e.Status >= 500 {
 			failed++
 		}
-	}
+	})
 	return total, failed
+}
+
+func reveals(path string, since time.Time) string {
+	count := map[string]int{}
+	eachLine(path, since, func(e logLine) {
+		for k, n := range e.Revealed {
+			count[k] += n
+		}
+	})
+	if len(count) == 0 {
+		return "aucune"
+	}
+	keys := make([]string, 0, len(count))
+	for k := range count {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if count[keys[a]] != count[keys[b]] {
+			return count[keys[a]] > count[keys[b]]
+		}
+		return keys[a] < keys[b]
+	})
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s %d", k, count[k]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func ParseLsof(out string) []Conn {

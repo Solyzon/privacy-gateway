@@ -3,6 +3,7 @@ package mask
 import (
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -28,35 +29,48 @@ type rule struct {
 	name    int
 	bounded bool
 	valid   func(string) bool
+	hints   []string
+	digits  int
 }
 
-var rules = []rule{
-	{kind: Secret, re: regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----`)},
-	{kind: Secret, re: regexp.MustCompile(`sk-ant-[A-Za-z0-9_\-]{20,}`)},
-	{kind: Secret, re: regexp.MustCompile(`sk-proj-[A-Za-z0-9_\-]{20,}`)},
-	{kind: Secret, re: regexp.MustCompile(`sk-[A-Za-z0-9]{32,}`)},
-	{kind: Secret, re: regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`)},
-	{kind: Secret, re: regexp.MustCompile(`whsec_[A-Za-z0-9]{24,}`)},
-	{kind: Secret, re: regexp.MustCompile(`glpat-[A-Za-z0-9_\-]{20,}`)},
-	{kind: Secret, re: regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{36,}`)},
-	{kind: Secret, re: regexp.MustCompile(`github_pat_[A-Za-z0-9_]{40,}`)},
-	{kind: Secret, re: regexp.MustCompile(`AKIA[0-9A-Z]{16}`)},
-	{kind: Secret, re: regexp.MustCompile(`xox[baprs]-[A-Za-z0-9\-]{10,}`)},
-	{kind: Secret, re: regexp.MustCompile(`eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`)},
-	{kind: Secret, re: regexp.MustCompile(`[a-z][a-z0-9+.\-]*://[^:/\s@]+:([^@\s/]+)@`), value: 1},
-	{kind: Secret, re: regexp.MustCompile(`(?m)^(?:[ \t]*\d+(?:\t|→)|[^\s:]*:(?:\d+:)?|[ \t]*-[ \t]+)?[ \t]*(?:export[ \t]+)?([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|(?:API|SECRET|PRIVATE|ACCESS|CONSUMER|APP|SIGNING|ENCRYPTION|MASTER|LICENSE|CLIENT|SERVICE|AUTH)_?KEY|CREDENTIALS?|AUTH|DSN)(?:_\d+)?)[ \t]*[=:][ \t]*["']?([^\s"'#(),]{6,})["']?[ \t]*$`), value: 2, name: 1},
-	{kind: Secret, re: regexp.MustCompile(`(?i)"([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key))"[ \t]*:[ \t]*"([^"\\\s]{6,})"`), value: 2, name: 1},
-	{kind: Secret, re: regexp.MustCompile(`(?im)^[ \t]*(?:-[ \t]+)?([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key)):[ \t]+["']?([^\s"'#(),\[\]{}$]{6,})["']?[ \t]*$`), value: 2, name: 1},
-	{kind: IBAN, re: regexp.MustCompile(`[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?`), bounded: true, valid: validIBAN},
-	{kind: NIR, re: regexp.MustCompile(`[12] ?\d{2} ?(?:0[1-9]|1[0-2]) ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}`), bounded: true, valid: validNIR},
-	{kind: Card, re: regexp.MustCompile(`(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)(?:[ \-]?\d{4}){3}`), bounded: true, valid: luhn},
-	{kind: Email, re: regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`), valid: personalEmail},
-	{kind: Phone, re: regexp.MustCompile(`(?:\+33 ?|0)[1-9](?:[ .\-]?\d{2}){4}`), bounded: true, valid: notDigitRun},
-	{kind: Phone, re: regexp.MustCompile(`\+[1-9]\d{0,2}(?:[ .\-]?\d{2,4}){3,5}`), bounded: true, valid: phoneLength},
-	{kind: Name, re: regexp.MustCompile(`\b(?:M\.|Mme\.?|Mlle\.?|Monsieur|Madame|Mademoiselle|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Docteur|Maître)[ \t]+(\p{Lu}(?:\.|[\p{L}'’\-]+)(?:[ \t]+(?:(?:de|du|des|la|le|van|von|di|da|d'|l')[ \t]*)?\p{Lu}[\p{L}'’\-]+){0,3})`), value: 1, valid: notCommonWord},
-	{kind: Address, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
-	{kind: Address, re: regexp.MustCompile(`\b\d{1,5}[ \t]+(?:\p{Lu}[\p{L}'\-]*[ \t]+){1,4}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Lane|Drive|Boulevard|Blvd\.?)`)},
+func (r rule) possible(lower string, digits int) bool {
+	if digits < r.digits {
+		return false
+	}
+	return len(r.hints) == 0 || slices.ContainsFunc(r.hints, func(h string) bool { return strings.Contains(lower, h) })
 }
+
+var rules = append([]rule{
+	{kind: Secret, hints: []string{"private key"}, re: regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----`)},
+	{kind: Secret, hints: []string{"sk-ant-"}, re: regexp.MustCompile(`sk-ant-[A-Za-z0-9_\-]{20,}`)},
+	{kind: Secret, hints: []string{"sk-proj-"}, re: regexp.MustCompile(`sk-proj-[A-Za-z0-9_\-]{20,}`)},
+	{kind: Secret, hints: []string{"sk-"}, re: regexp.MustCompile(`sk-[A-Za-z0-9]{32,}`)},
+	{kind: Secret, hints: []string{"_live_", "_test_"}, re: regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`)},
+	{kind: Secret, hints: []string{"whsec_"}, re: regexp.MustCompile(`whsec_[A-Za-z0-9]{24,}`)},
+	{kind: Secret, hints: []string{"glpat-"}, re: regexp.MustCompile(`glpat-[A-Za-z0-9_\-]{20,}`)},
+	{kind: Secret, hints: []string{"gh"}, re: regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{36,}`)},
+	{kind: Secret, hints: []string{"github_pat_"}, re: regexp.MustCompile(`github_pat_[A-Za-z0-9_]{40,}`)},
+	{kind: Secret, hints: []string{"akia", "asia"}, re: regexp.MustCompile(`A(?:KIA|SIA)[0-9A-Z]{16}`)},
+	{kind: Secret, hints: []string{"xox"}, re: regexp.MustCompile(`xox[baprs]-[A-Za-z0-9\-]{10,}`)},
+	{kind: Secret, hints: []string{"eyj"}, re: regexp.MustCompile(`eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`)},
+	{kind: Secret, hints: []string{"://"}, re: regexp.MustCompile(`[a-z][a-z0-9+.\-]*://[^:/\s@]+:([^@\s/]+)@`), value: 1},
+	{kind: Secret, hints: envHints, re: regexp.MustCompile(`(?m)^(?:[ \t]*\d+(?:\t|→)|[^\s:]*:(?:\d+:)?|[ \t]*-[ \t]+)?[ \t]*(?:export[ \t]+)?([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|(?:API|SECRET|PRIVATE|ACCESS|CONSUMER|APP|SIGNING|ENCRYPTION|MASTER|LICENSE|CLIENT|SERVICE|AUTH)_?KEY|CREDENTIALS?|AUTH|DSN)(?:_\d+)?)[ \t]*[=:][ \t]*["']?([^\s"'#(),]{6,})["']?[ \t]*$`), value: 2, name: 1},
+	{kind: Secret, hints: credentialHints, re: regexp.MustCompile(`(?i)"([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key))"[ \t]*:[ \t]*"([^"\\\s]{6,})"`), value: 2, name: 1},
+	{kind: Secret, hints: credentialHints, re: regexp.MustCompile(`(?im)^[ \t]*(?:-[ \t]+)?([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key)):[ \t]+["']?([^\s"'#(),\[\]{}$]{6,})["']?[ \t]*$`), value: 2, name: 1},
+	{kind: IBAN, digits: 2, re: regexp.MustCompile(`[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?`), bounded: true, valid: validIBAN},
+	{kind: NIR, digits: 13, re: regexp.MustCompile(`[12] ?\d{2} ?(?:0[1-9]|1[0-2]) ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}`), bounded: true, valid: validNIR},
+	{kind: Card, digits: 15, re: regexp.MustCompile(`(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)(?:[ \-]?\d{4}){3}`), bounded: true, valid: luhn},
+	{kind: Email, hints: []string{"@"}, re: regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`), valid: personalEmail},
+	{kind: Phone, digits: 10, re: regexp.MustCompile(`(?:\+33 ?|0)[1-9](?:[ .\-]?\d{2}){4}`), bounded: true, valid: notDigitRun},
+	{kind: Phone, digits: 7, hints: []string{"+"}, re: regexp.MustCompile(`\+[1-9]\d{0,2}(?:[ .\-]?\d{2,4}){3,5}`), bounded: true, valid: phoneLength},
+	{kind: Name, re: regexp.MustCompile(`\b(?:M\.|Mme\.?|Mlle\.?|Monsieur|Madame|Mademoiselle|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Docteur|Maître)[ \t]+(\p{Lu}(?:\.|[\p{L}'’\-]+)(?:[ \t]+(?:(?:de|du|des|la|le|van|von|di|da|d'|l')[ \t]*)?\p{Lu}[\p{L}'’\-]+){0,3})`), value: 1, valid: notCommonWord},
+	{kind: Address, digits: 1, hints: streetHints, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
+	{kind: Address, digits: 1, hints: []string{"street", "st.", "avenue", "ave.", "road", "rd.", "lane", "drive", "boulevard", "blvd"}, re: regexp.MustCompile(`\b\d{1,5}[ \t]+(?:\p{Lu}[\p{L}'\-]*[ \t]+){1,4}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Lane|Drive|Boulevard|Blvd\.?)`)},
+}, credentialRules...)
+
+var envHints = append([]string{"credential", "auth", "dsn"}, credentialHints...)
+
+var streetHints = []string{"rue", "avenue", "av.", "boulevard", "bd", "chemin", "allée", "allee", "impasse", "place", "route", "quai", "cours", "square", "passage", "sentier", "voie", "résidence", "residence", "lotissement", "faubourg", "rond-point", "esplanade", "parvis", "promenade", "hameau", "cité", "villa"}
 
 var technicalMailboxes = map[string]bool{"root": true, "git": true, "ubuntu": true, "debian": true, "postgres": true, "www-data": true}
 

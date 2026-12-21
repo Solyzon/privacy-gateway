@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Vingt formats de secrets de plus sont masqués : en-têtes `Bearer` et `Basic`, `curl -u`, options `--password=` et `--token`, variables devant une commande, clés Google, npm, SendGrid, Hugging Face et GitLab, webhooks Slack.
+- Un texte qui commence par « data: » n'échappe plus au masquage.
+- Une page web ne peut pas se servir de la passerelle.
+- L'audit tourne chaque jour et prévient par une notification ; il ne signale plus à tort les sessions qui passent par la passerelle.
+- Le masquage est jusqu'à douze fois plus rapide sur les descriptions d'outils.
+
 ## 0.3.1
 
 - Une requête que la base refuse est gardée de côté puis enregistrée à la suivante.

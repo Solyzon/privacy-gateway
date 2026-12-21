@@ -68,6 +68,18 @@ func TestToolInputIsUnmaskedAsJSON(t *testing.T) {
 	}
 }
 
+func TestValuesGivenToToolsAreCounted(t *testing.T) {
+	u, token := setup(t)
+	collect(t, u, "partial_json",
+		delta(0, "text_delta", "text", "mot de passe "+token),
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{}}}",
+		delta(1, "input_json_delta", "partial_json", `{"command": "psql -W `+token[:5]),
+		delta(1, "input_json_delta", "partial_json", token[5:]+` && echo SZ_SECRET_000000000000 `+token+`"}`))
+	if got := u.Revealed(); len(got) != 1 || got["Bash SECRET"] != 2 {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestRestIsFlushedAtBlockStop(t *testing.T) {
 	u, _ := setup(t)
 	text := collect(t, u, "text",

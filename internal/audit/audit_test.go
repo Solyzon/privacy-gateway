@@ -28,6 +28,7 @@ func healthy(t *testing.T) Env {
 		GatewayPID:   "10",
 		StatusLog:    filepath.Join(t.TempDir(), "status.log"),
 		Now:          now,
+		LastRequest:  func(string) time.Time { return time.Time{} },
 		ClaudeSession: func(string) (string, time.Time, bool) {
 			return "", time.Time{}, false
 		},
@@ -57,6 +58,7 @@ func TestEachHoleIsReported(t *testing.T) {
 		"settings": func(e *Env) { e.SettingsURL = func() (string, error) { return "", nil } },
 		"codex":    func(e *Env) { e.Codex = func() (bool, string) { return true, "" } },
 		"shell":    func(e *Env) { e.ProcessURL = "https://api.anthropic.com" },
+		"key":      func(e *Env) { e.DamagedKeys = []string{"key.damaged-1"} },
 		"bypass": func(e *Env) {
 			e.Connections = func() ([]Conn, error) {
 				return []Conn{{PID: "10", Command: "privacy-gateway", Remote: "160.79.104.10"}, {PID: "99", Command: "node", Remote: "160.79.104.10"}}, nil
@@ -108,6 +110,7 @@ func TestBypassLabelsAndScope(t *testing.T) {
 	e.Connections = func() ([]Conn, error) {
 		return []Conn{
 			{PID: "13261", Command: "Google Chrome Helper (Aperitif)", Remote: "160.79.104.10"},
+			{PID: "3993", Command: "Claude Helper", Remote: "160.79.104.10"},
 			{PID: "50", Command: "Slack", Remote: "104.18.33.45"},
 		}, nil
 	}
@@ -115,10 +118,10 @@ func TestBypassLabelsAndScope(t *testing.T) {
 		t.Fatalf("browser or unrelated app reported: %v", f)
 	}
 	e.Connections = func() ([]Conn, error) {
-		return []Conn{{PID: "85370", Command: "2.1.312", Remote: "160.79.104.10"}, {PID: "60", Command: "codex", Remote: "104.18.33.45"}}, nil
+		return []Conn{{PID: "85370", Command: "2.1.312", Remote: "160.79.104.10"}, {PID: "3487", Command: "claude", Remote: "160.79.104.10"}, {PID: "60", Command: "codex", Remote: "104.18.33.45"}}, nil
 	}
 	for _, f := range Run(e) {
-		if f.Check == "bypass" && (f.OK || !strings.Contains(f.Detail, "Claude Code 2.1.312 (pid 85370)") || !strings.Contains(f.Detail, "codex (pid 60)")) {
+		if f.Check == "bypass" && (f.OK || !strings.Contains(f.Detail, "Claude Code 2.1.312 (pid 85370)") || !strings.Contains(f.Detail, "Claude Code (pid 3487)") || !strings.Contains(f.Detail, "codex (pid 60)")) {
 			t.Fatalf("got %+v", f)
 		}
 	}
@@ -127,7 +130,7 @@ func TestBypassLabelsAndScope(t *testing.T) {
 func TestRoutedSessionKeepsItsDirectLink(t *testing.T) {
 	e := healthy(t)
 	e.Connections = func() ([]Conn, error) {
-		return []Conn{{PID: "85370", Command: "2.1.312", Remote: "160.79.104.10"}, {PID: "71360", Command: "2.1.312", Remote: "160.79.104.10"}}, nil
+		return []Conn{{PID: "85370", Command: "claude", Remote: "160.79.104.10"}, {PID: "71360", Command: "2.1.312", Remote: "160.79.104.10"}}, nil
 	}
 	sessions := map[string]struct {
 		id      string
@@ -137,11 +140,8 @@ func TestRoutedSessionKeepsItsDirectLink(t *testing.T) {
 		s, ok := sessions[pid]
 		return s.id, s.started, ok
 	}
-	log := []string{
-		fmt.Sprintf(`{"time":%q,"path":"/v1/messages","status":200,"session":"routed"}`, now.Add(-30*time.Minute).Format(time.RFC3339)),
-		fmt.Sprintf(`{"time":%q,"path":"/v1/messages","status":200,"session":"stale"}`, now.Add(-3*time.Hour).Format(time.RFC3339)),
-	}
-	os.WriteFile(e.StatusLog, []byte(strings.Join(log, "\n")), 0o600)
+	last := map[string]time.Time{"routed": now.Add(-30 * time.Minute), "stale": now.Add(-3 * time.Hour)}
+	e.LastRequest = func(id string) time.Time { return last[id] }
 	for _, f := range Run(e) {
 		if f.Check == "bypass" && (f.OK || strings.Contains(f.Detail, "pid 85370") || !strings.Contains(f.Detail, "pid 71360") || !strings.Contains(f.Detail, "1 session de Claude Code passe par elle")) {
 			t.Fatalf("got %+v", f)

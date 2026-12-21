@@ -64,10 +64,13 @@ func (t *tables) prune() {
 }
 
 func sessionKey(r *http.Request, raw []byte) string {
-	for _, id := range []string{r.Header.Get("X-Claude-Code-Session-Id"), r.Header.Get("Session-Id"), body.SessionID(raw)} {
+	for _, id := range []string{r.Header.Get("X-Claude-Code-Session-Id"), r.Header.Get("Session-Id")} {
 		if validSession.MatchString(id) {
 			return id
 		}
+	}
+	if id := body.SessionID(raw); validSession.MatchString(id) {
+		return id
 	}
 	return ""
 }

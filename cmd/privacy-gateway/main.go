@@ -21,7 +21,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.3.1"
+var version = "0.4.0"
 
 const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | notice --session <id> | version`
 
@@ -88,11 +88,14 @@ func serve(svc service.Service, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go g.Maintain(ctx, 24*time.Hour)
+	if *home == svc.Home && *addr == service.Addr {
+		go dailyAudit(ctx, svc)
+	}
 	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, 10*time.Minute)
 }
 
-func runAudit(svc service.Service, args []string) int {
-	asJSON := len(args) > 0 && args[0] == "--json"
+func auditFindings(svc service.Service) []audit.Finding {
 	lsof := func(args ...string) (string, error) {
 		out, err := exec.Command("lsof", args...).Output()
 		if err != nil && len(out) == 0 {
@@ -104,7 +107,13 @@ func runAudit(svc service.Service, args []string) int {
 	}
 	_, port, _ := net.SplitHostPort(service.Addr)
 	pidOut, _ := lsof("-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-t")
-	findings := audit.Run(audit.Env{
+	damaged, _ := filepath.Glob(filepath.Join(svc.Home, "key"+gateway.DamagedKey+"*"))
+	last, closeDB, err := gateway.LastRequests(svc.UsageDB())
+	if err != nil {
+		last, closeDB = func(string) time.Time { return time.Time{} }, func() error { return nil }
+	}
+	defer closeDB()
+	return audit.Run(audit.Env{
 		WantURL:     svc.URL(),
 		SettingsURL: func() (string, error) { return service.BaseURL(svc.Settings()) },
 		ProcessURL:  os.Getenv(service.BaseURLKey),
@@ -130,13 +139,70 @@ func runAudit(svc service.Service, args []string) int {
 			provider, _, _ := service.CodexState(svc.CodexConfig())
 			return svc.CodexUsed(), provider
 		},
-		GatewayPID: strings.TrimSpace(pidOut),
-		StatusLog:  svc.StatusLog(),
-		Now:        time.Now(),
+		GatewayPID:  strings.TrimSpace(pidOut),
+		StatusLog:   svc.StatusLog(),
+		DamagedKeys: damaged,
+		LastRequest: last,
+		Now:         time.Now(),
 		ClaudeSession: func(pid string) (string, time.Time, bool) {
 			return claudeSession(svc.UserHome, pid)
 		},
 	})
+}
+
+type auditRecord struct {
+	Time     time.Time       `json:"time"`
+	Findings []audit.Finding `json:"findings"`
+}
+
+func dailyAudit(ctx context.Context, svc service.Service) {
+	wait := time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Hour
+		var last auditRecord
+		if raw, err := os.ReadFile(svc.AuditFile()); err == nil {
+			json.Unmarshal(raw, &last)
+		}
+		if time.Since(last.Time) < 24*time.Hour {
+			continue
+		}
+		record := auditRecord{Time: time.Now(), Findings: auditFindings(svc)}
+		raw, _ := json.MarshalIndent(record, "", "  ")
+		if err := os.WriteFile(svc.AuditFile(), raw, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "audit :", err)
+		}
+		var holes []string
+		for _, f := range record.Findings {
+			if !f.OK {
+				holes = append(holes, f.Check+" : "+f.Detail)
+			}
+		}
+		if len(holes) > 0 {
+			message := strings.Join(holes, "\n")
+			fmt.Fprintln(os.Stderr, record.Time.Format(time.RFC3339), "audit :", message)
+			notify(svc.OS, message)
+		}
+	}
+}
+
+func notify(system, message string) {
+	command := exec.Command("notify-send", "privacy-gateway", message)
+	if system == "darwin" {
+		command = exec.Command("osascript", "-e", "on run argv", "-e", `display notification (item 1 of argv) with title "privacy-gateway"`, "-e", "end run", message)
+	}
+	if err := command.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "notification :", err)
+	}
+}
+
+func runAudit(svc service.Service, args []string) int {
+	asJSON := len(args) > 0 && args[0] == "--json"
+	findings := auditFindings(svc)
 	failed := 0
 	for _, f := range findings {
 		if !f.OK {

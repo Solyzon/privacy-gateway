@@ -39,3 +39,27 @@ func BenchmarkMaskLargeHistoryCold(b *testing.B) {
 		MaskRequest(body, masker())
 	}
 }
+
+func toolSchemas(tools int) []byte {
+	var list []map[string]any
+	for i := range tools {
+		properties := map[string]any{}
+		for j := range 15 {
+			properties[fmt.Sprint("field", j)] = map[string]any{"type": "string", "description": fmt.Sprintf("Optional identifier %d of the item to read, as returned by list call number %d", j, i)}
+		}
+		list = append(list, map[string]any{"name": fmt.Sprint("tool", i), "description": strings.Repeat("Reads one item and returns its content. ", 12), "input_schema": map[string]any{"type": "object", "properties": properties}})
+	}
+	b, _ := json.Marshal(map[string]any{"model": "m", "tools": list, "messages": []map[string]any{{"role": "user", "content": "bonjour"}}})
+	return b
+}
+
+func BenchmarkMaskToolSchemas(b *testing.B) {
+	body := toolSchemas(200)
+	b.ReportMetric(float64(len(body)>>10), "KiB")
+	m := masker()
+	MaskRequest(body, m)
+	b.ResetTimer()
+	for range b.N {
+		MaskRequest(body, m)
+	}
+}
