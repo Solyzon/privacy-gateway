@@ -34,23 +34,30 @@ struct Account: Decodable, Identifiable {
     var name: String { email ?? "compte \(id.prefix(8))" }
 }
 
+struct KindCount: Decodable {
+    let kind: String
+    let count: Int
+}
+
 struct Stats: Decodable {
     let requests, errors, sessions, activeSessions, firstByteMs, connectMs: Int
     let inputTokens, outputTokens: Int
     let requestsPerMinute, tokensPerSecond: Double
     let costUsd, costAtMidnightUsd: Double?
     let accounts: [Account]
+    let masked, visible: [KindCount]
+    let maskMs: Double
     let hours: [Hour]
     let lastErrors: [Failure]
     let endpoints: [Endpoint]
 
     enum CodingKeys: String, CodingKey {
-        case requests, errors, sessions, hours, endpoints, accounts
+        case requests, errors, sessions, hours, endpoints, accounts, masked, visible
         case activeSessions = "active_sessions", firstByteMs = "first_byte_ms", connectMs = "connect_ms"
         case inputTokens = "input_tokens", outputTokens = "output_tokens"
         case requestsPerMinute = "requests_per_minute", tokensPerSecond = "tokens_per_second"
         case costUsd = "cost_usd", costAtMidnightUsd = "cost_at_midnight_usd"
-        case lastErrors = "last_errors"
+        case lastErrors = "last_errors", maskMs = "mask_ms"
     }
 }
 
@@ -197,6 +204,26 @@ func menuBarSymbol(_ name: String) -> NSImage {
     return image
 }
 
+let kindNames: [String: (one: String, many: String)] = [
+    "SECRET": ("clé ou mot de passe", "clés et mots de passe"), "EMAIL": ("adresse e-mail", "adresses e-mail"),
+    "PHONE": ("téléphone", "téléphones"), "ADDRESS": ("adresse postale", "adresses postales"), "IBAN": ("IBAN", "IBAN"),
+    "CARD": ("carte bancaire", "cartes bancaires"), "NIR": ("numéro de Sécu", "numéros de Sécu"), "SIREN": ("SIREN", "SIREN"),
+    "SIRET": ("SIRET", "SIRET"), "VAT": ("numéro de TVA", "numéros de TVA"), "BIC": ("BIC", "BIC"),
+    "BIRTH": ("date de naissance", "dates de naissance"), "ID": ("passeport", "passeports"),
+    "image": ("image", "images"), "PDF": ("PDF", "PDF"), "document": ("document", "documents"), "fichier": ("fichier", "fichiers"),
+]
+
+struct KindLine: View {
+    let item: KindCount
+    var color: Color = .primary
+
+    var body: some View {
+        let names = kindNames[item.kind] ?? (item.kind, item.kind)
+        let name = item.count > 1 ? names.many : names.one
+        Line(name: name.prefix(1).uppercased() + name.dropFirst(), value: compact(item.count), color: color)
+    }
+}
+
 struct Line: View {
     let name: String
     let value: String
@@ -284,11 +311,20 @@ struct Panel: View {
         }
         .font(.callout)
         .padding(14)
-        .frame(width: 340)
+        .frame(width: monitor.stats == nil ? 340 : 665)
         .task { await monitor.refresh() }
     }
 
-    @ViewBuilder private func figures(_ stats: Stats) -> some View {
+    private func figures(_ stats: Stats) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) { activity(stats) }.frame(width: 300)
+            Divider()
+            VStack(alignment: .leading, spacing: 10) { protection(stats) }.frame(width: 300)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func activity(_ stats: Stats) -> some View {
         VStack(spacing: 5) {
             Line(name: "Débit", value: "\(decimal(stats.requestsPerMinute, 1)) requêtes/min")
             Line(name: "Écriture", value: "\(Int(stats.tokensPerSecond.rounded())) tok/s")
@@ -315,11 +351,6 @@ struct Panel: View {
             if let cost = stats.costUsd { Line(name: "Équivalent API", value: "environ \(decimal(cost, 0)) $") }
             if let cost = stats.costAtMidnightUsd { Line(name: "À minuit, à ce rythme", value: "environ \(decimal(cost, 0)) $") }
         }
-        if !stats.accounts.isEmpty {
-            Divider()
-            Text(stats.accounts.count > 1 ? "Comptes" : "Compte").font(.subheadline.bold())
-            ForEach(stats.accounts) { AccountView(account: $0) }
-        }
         if !stats.lastErrors.isEmpty {
             Divider()
             Text("Dernières erreurs").font(.subheadline.bold())
@@ -332,6 +363,27 @@ struct Panel: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    @ViewBuilder private func protection(_ stats: Stats) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Masqué aujourd'hui").font(.subheadline.bold())
+            Spacer()
+            if stats.maskMs > 0 { Text("\(decimal(stats.maskMs, 0)) ms par requête").font(.caption).foregroundStyle(.secondary) }
+        }
+        VStack(spacing: 5) {
+            if stats.masked.isEmpty { Text("Rien à masquer pour l'instant").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+            ForEach(stats.masked, id: \.kind) { KindLine(item: $0, color: .green) }
+        }
+        if !stats.visible.isEmpty {
+            Text("Parti en clair").font(.subheadline.bold())
+            VStack(spacing: 5) { ForEach(stats.visible, id: \.kind) { KindLine(item: $0, color: .orange) } }
+        }
+        if !stats.accounts.isEmpty {
+            Divider()
+            Text(stats.accounts.count > 1 ? "Comptes" : "Compte").font(.subheadline.bold())
+            ForEach(stats.accounts) { AccountView(account: $0) }
         }
         Divider()
         VStack(spacing: 5) {

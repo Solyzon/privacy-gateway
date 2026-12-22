@@ -20,7 +20,7 @@ func healthy(t *testing.T) Env {
 		Running: func() (bool, string) { return true, "agent launchd actif" },
 		Healthy: func() bool { return true },
 		Connections: func() ([]Conn, error) {
-			return []Conn{{PID: "10", Command: "privacy-gateway", Remote: "160.79.104.10"}}, nil
+			return []Conn{{PID: "10", Command: "privacy-gateway", Remote: "160.79.104.10"}, {PID: "9", Command: "privacy-gateway", Remote: "160.79.104.10"}}, nil
 		},
 		AnthropicIPs: func() ([]string, error) { return []string{"160.79.104.10"}, nil },
 		OpenAIIPs:    func() ([]string, error) { return []string{"104.18.33.45"}, nil },

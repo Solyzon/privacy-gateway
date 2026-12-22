@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Les SIREN, SIRET, numéros de TVA, BIC, dates de naissance et numéros de passeport sont masqués.
+- La barre des menus compte ce qui a été masqué aujourd'hui, par type, et ce qui est parti en clair.
+- L'audit ne prend plus une ancienne passerelle qui finit ses réponses pour un agent en direct.
+
 ## 0.6.0
 
 - Chaque compte Claude a sa ligne dans la barre des menus : quotas et heure de remise à zéro, requêtes, sessions en cours et coût estimé.

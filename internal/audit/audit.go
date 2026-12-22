@@ -78,7 +78,7 @@ func Run(e Env) []Finding {
 		toOpenAI := set(openai)
 		direct, browsers, routed := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, c := range conns {
-			if c.PID == e.GatewayPID {
+			if c.PID == e.GatewayPID || c.Command == "privacy-gateway" {
 				continue
 			}
 			codex := strings.Contains(strings.ToLower(c.Command), "codex")

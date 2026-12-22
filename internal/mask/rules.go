@@ -20,6 +20,12 @@ const (
 	Phone   Kind = "PHONE"
 	Name    Kind = "NAME"
 	Address Kind = "ADDRESS"
+	Siren   Kind = "SIREN"
+	Siret   Kind = "SIRET"
+	VAT     Kind = "VAT"
+	BIC     Kind = "BIC"
+	Birth   Kind = "BIRTH"
+	ID      Kind = "ID"
 )
 
 type rule struct {
@@ -64,7 +70,7 @@ var rules = append([]rule{
 	{kind: Name, re: regexp.MustCompile(`\b(?:M\.|Mme\.?|Mlle\.?|Monsieur|Madame|Mademoiselle|Mr\.?|Mrs\.?|Ms\.?|Dr\.?|Docteur|Maître)[ \t]+(\p{Lu}(?:\.|[\p{L}'’\-]+)(?:[ \t]+(?:(?:de|du|des|la|le|van|von|di|da|d'|l')[ \t]*)?\p{Lu}[\p{L}'’\-]+){0,3})`), value: 1, valid: notCommonWord},
 	{kind: Address, digits: 1, hints: streetHints, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
 	{kind: Address, digits: 1, hints: []string{"street", "st.", "avenue", "ave.", "road", "rd.", "lane", "drive", "boulevard", "blvd"}, re: regexp.MustCompile(`\b\d{1,5}[ \t]+(?:\p{Lu}[\p{L}'\-]*[ \t]+){1,4}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Lane|Drive|Boulevard|Blvd\.?)`)},
-}, append(phoneRules, credentialRules...)...)
+}, slices.Concat(phoneRules, credentialRules, identityRules)...)
 
 var envHints = append([]string{"credential", "auth", "dsn"}, credentialHints...)
 

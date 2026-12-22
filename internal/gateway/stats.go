@@ -54,6 +54,9 @@ type Stats struct {
 	Cost            *float64    `json:"cost_usd,omitempty"`
 	CostAtMidnight  *float64    `json:"cost_at_midnight_usd,omitempty"`
 	Accounts        []Account   `json:"accounts"`
+	Masked          []KindCount `json:"masked"`
+	Visible         []KindCount `json:"visible"`
+	MaskMS          float64     `json:"mask_ms"`
 	Hours           []HourStats `json:"hours"`
 	LastErrors      []ErrorLine `json:"last_errors"`
 	Endpoints       []Endpoint  `json:"endpoints"`
