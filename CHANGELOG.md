@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Une mise à jour ne coupe plus les sessions : un relais prend les nouvelles requêtes pendant que l'ancienne passerelle finit les siennes.
+- Un nouveau binaire est essayé à part avant de remplacer celui qui tourne ; s'il ne répond pas, rien ne change.
+- Après un plantage, la passerelle repart en une seconde au lieu de dix.
+
 ## 0.4.1
 
 - Les téléphones écrits `+33 (0)6`, `0033 6`, avec des points, des tirets, des barres ou des espaces insécables sont masqués, comme les numéros étrangers avec un indicatif entre parenthèses.

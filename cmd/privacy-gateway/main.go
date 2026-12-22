@@ -21,7 +21,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.4.1"
+var version = "0.4.2"
 
 const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | notice --session <id> | version`
 
@@ -82,12 +82,15 @@ func serve(svc service.Service, args []string) error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return errors.New("the gateway only listens on a loopback address")
 	}
-	ln, err := net.Listen("tcp", *addr)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ln, err := gateway.Listen(ctx, *addr)
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	go g.Maintain(ctx, 24*time.Hour)
 	if *home == svc.Home && *addr == service.Addr {
 		go dailyAudit(ctx, svc)

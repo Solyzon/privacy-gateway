@@ -1,10 +1,7 @@
 package service
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +18,9 @@ const (
 )
 
 type Service struct {
+	Label    string
+	Addr     string
+	Source   string
 	Home     string
 	UserHome string
 	OS       string
@@ -29,7 +29,11 @@ type Service struct {
 
 func Default() Service {
 	home, _ := os.UserHomeDir()
+	source, _ := os.Executable()
 	return Service{
+		Label:    Label,
+		Addr:     Addr,
+		Source:   source,
 		Home:     filepath.Join(home, ".solyzon", "privacy-gateway"),
 		UserHome: home,
 		OS:       runtime.GOOS,
@@ -37,7 +41,7 @@ func Default() Service {
 	}
 }
 
-func (s Service) URL() string         { return "http://" + Addr }
+func (s Service) URL() string         { return "http://" + s.Addr }
 func (s Service) Binary() string      { return filepath.Join(s.Home, "bin", "privacy-gateway") }
 func (s Service) Settings() string    { return filepath.Join(s.UserHome, ".claude", "settings.json") }
 func (s Service) StatusLog() string   { return filepath.Join(s.Home, "status.log") }
@@ -50,13 +54,13 @@ func (s Service) CodexUsed() bool {
 	return err == nil
 }
 func (s Service) plistPath() string {
-	return filepath.Join(s.UserHome, "Library", "LaunchAgents", Label+".plist")
+	return filepath.Join(s.UserHome, "Library", "LaunchAgents", s.Label+".plist")
 }
 func (s Service) unitPath() string {
 	return filepath.Join(s.UserHome, ".config", "systemd", "user", Unit)
 }
 func (s Service) domain() string        { return fmt.Sprintf("gui/%d", os.Getuid()) }
-func (s Service) launchdTarget() string { return s.domain() + "/" + Label }
+func (s Service) launchdTarget() string { return s.domain() + "/" + s.Label }
 
 func (s Service) Plist() string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
@@ -64,11 +68,15 @@ func (s Service) Plist() string {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>` + Label + `</string>
+	<string>` + s.Label + `</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + s.Binary() + `</string>
 		<string>serve</string>
+		<string>--addr</string>
+		<string>` + s.Addr + `</string>
+		<string>--home</string>
+		<string>` + s.Home + `</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -76,6 +84,8 @@ func (s Service) Plist() string {
 	<true/>
 	<key>ProcessType</key>
 	<string>Interactive</string>
+	<key>ThrottleInterval</key>
+	<integer>1</integer>
 	<key>ExitTimeOut</key>
 	<integer>600</integer>
 	<key>StandardErrorPath</key>
@@ -100,49 +110,6 @@ WantedBy=default.target
 `
 }
 
-func sameFile(a, b string) bool {
-	x, err := os.ReadFile(a)
-	if err != nil {
-		return false
-	}
-	y, err := os.ReadFile(b)
-	return err == nil && bytes.Equal(x, y)
-}
-
-func copyExecutable(dst string) (bool, error) {
-	src, err := os.Executable()
-	if err != nil {
-		return false, err
-	}
-	if real, err := filepath.EvalSymlinks(src); err == nil {
-		src = real
-	}
-	if src == dst || sameFile(src, dst) {
-		return false, nil
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return false, err
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return false, err
-	}
-	tmp := dst + ".new"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return false, err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return false, err
-	}
-	if err := out.Close(); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, dst)
-}
-
 func Healthy(url string) bool {
 	client := http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(url + "/healthz")
@@ -160,69 +127,6 @@ func waitHealthy(url string, limit time.Duration) bool {
 		}
 	}
 	return false
-}
-
-const (
-	startLimit = 30 * time.Second
-	drainLimit = 10 * time.Minute
-)
-
-func (s Service) Install() error {
-	changed, err := copyExecutable(s.Binary())
-	if err != nil {
-		return fmt.Errorf("copy binary: %w", err)
-	}
-	limit := startLimit
-	switch s.OS {
-	case "darwin":
-		if err := os.MkdirAll(filepath.Dir(s.plistPath()), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(s.plistPath(), []byte(s.Plist()), 0o644); err != nil {
-			return err
-		}
-		if _, err := s.Run("launchctl", "print", s.launchdTarget()); err == nil {
-			if changed {
-				if out, err := s.Run("launchctl", "kill", "SIGTERM", s.launchdTarget()); err != nil {
-					return fmt.Errorf("launchctl kill: %s", out)
-				}
-				fmt.Println("attente de la fin des réponses en cours, dix minutes au plus")
-				limit += drainLimit
-			}
-		} else if out, err := s.Run("launchctl", "bootstrap", s.domain(), s.plistPath()); err != nil {
-			return fmt.Errorf("launchctl bootstrap: %s", out)
-		}
-	case "linux":
-		if err := os.MkdirAll(filepath.Dir(s.unitPath()), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(s.unitPath(), []byte(s.UnitFile()), 0o644); err != nil {
-			return err
-		}
-		start := []string{"--user", "start", Unit}
-		if changed {
-			start = []string{"--user", "restart", Unit}
-		}
-		for _, args := range [][]string{{"--user", "daemon-reload"}, {"--user", "enable", Unit}, start} {
-			if out, err := s.Run("systemctl", args...); err != nil {
-				return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), out)
-			}
-		}
-	default:
-		return errors.New("unsupported system: " + s.OS)
-	}
-	if !waitHealthy(s.URL(), limit) {
-		return errors.New("the gateway does not answer on " + s.URL() + ", Claude Code settings left unchanged")
-	}
-	if err := SetBaseURL(s.Settings(), s.URL()); err != nil {
-		return err
-	}
-	if s.CodexUsed() {
-		if err := SetCodex(s.CodexConfig(), CodexBaseURL(s.URL(), filepath.Join(s.UserHome, ".codex", "auth.json"))); err != nil {
-			return fmt.Errorf("Claude Code branché, Codex non : %w", err)
-		}
-	}
-	return nil
 }
 
 func (s Service) Uninstall() error {

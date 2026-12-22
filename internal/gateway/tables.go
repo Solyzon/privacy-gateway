@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -137,6 +138,11 @@ func (t *tables) Save(id string, records []mask.Record) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	c := t.entry(id)
+	for value, r := range t.read(id) {
+		if _, ok := c.records[value]; !ok {
+			c.records[value] = r
+		}
+	}
 	for _, r := range records {
 		c.records[r.Value] = r
 	}
@@ -155,7 +161,7 @@ func (t *tables) Save(id string, records []mask.Record) error {
 	if err := os.MkdirAll(t.dir, 0o700); err != nil {
 		return err
 	}
-	tmp := filepath.Join(t.dir, "."+id+".tmp")
+	tmp := filepath.Join(t.dir, fmt.Sprintf(".%s.%d.tmp", id, os.Getpid()))
 	if err := os.WriteFile(tmp, t.aead.Seal(nonce, nonce, plain, []byte(id)), 0o600); err != nil {
 		return err
 	}

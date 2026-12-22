@@ -3,10 +3,32 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"syscall"
 	"time"
 )
+
+func Listen(ctx context.Context, addr string) (net.Listener, error) {
+	announced := false
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) {
+			return ln, err
+		}
+		if !announced {
+			fmt.Fprintln(os.Stderr, time.Now().Format(time.RFC3339), addr, "occupé, attente de sa libération")
+			announced = true
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
 
 func Serve(ctx context.Context, server *http.Server, ln net.Listener, drain time.Duration) error {
 	failed := make(chan error, 1)
