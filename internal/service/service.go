@@ -153,21 +153,26 @@ func Healthy(url string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-func waitHealthy(url string) bool {
-	for range 300 {
+func waitHealthy(url string, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if Healthy(url) {
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	return false
 }
+
+const (
+	startLimit = 30 * time.Second
+	drainLimit = 10 * time.Minute
+)
 
 func (s Service) Install() error {
 	changed, err := copyExecutable(s.Binary())
 	if err != nil {
 		return fmt.Errorf("copy binary: %w", err)
 	}
+	limit := startLimit
 	switch s.OS {
 	case "darwin":
 		if err := os.MkdirAll(filepath.Dir(s.plistPath()), 0o755); err != nil {
@@ -181,6 +186,8 @@ func (s Service) Install() error {
 				if out, err := s.Run("launchctl", "kill", "SIGTERM", s.launchdTarget()); err != nil {
 					return fmt.Errorf("launchctl kill: %s", out)
 				}
+				fmt.Println("attente de la fin des réponses en cours, dix minutes au plus")
+				limit += drainLimit
 			}
 		} else if out, err := s.Run("launchctl", "bootstrap", s.domain(), s.plistPath()); err != nil {
 			return fmt.Errorf("launchctl bootstrap: %s", out)
@@ -204,7 +211,7 @@ func (s Service) Install() error {
 	default:
 		return errors.New("unsupported system: " + s.OS)
 	}
-	if !waitHealthy(s.URL()) {
+	if !waitHealthy(s.URL(), limit) {
 		return errors.New("the gateway does not answer on " + s.URL() + ", Claude Code settings left unchanged")
 	}
 	if err := SetBaseURL(s.Settings(), s.URL()); err != nil {

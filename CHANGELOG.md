@@ -7,6 +7,7 @@
 - Une page web ne peut pas se servir de la passerelle.
 - L'audit tourne chaque jour et prévient par une notification ; il ne signale plus à tort les sessions qui passent par la passerelle.
 - Le masquage est jusqu'à douze fois plus rapide sur les descriptions d'outils.
+- L'installation attend la fin des réponses en cours au lieu d'annoncer un échec.
 
 ## 0.3.1
 
