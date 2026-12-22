@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Les téléphones écrits `+33 (0)6`, `0033 6`, avec des points, des tirets, des barres ou des espaces insécables sont masqués, comme les numéros étrangers avec un indicatif entre parenthèses.
+- Un numéro national étranger est masqué quand il suit une clé comme `phone` ou `tel`.
+- Une date suivie d'une heure n'est plus prise pour un téléphone.
+
 ## 0.4.0
 
 - Vingt formats de secrets de plus sont masqués : en-têtes `Bearer` et `Basic`, `curl -u`, options `--password=` et `--token`, variables devant une commande, clés Google, npm, SendGrid, Hugging Face et GitLab, webhooks Slack.
