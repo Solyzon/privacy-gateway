@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- L'état de la passerelle est dans la barre des menus du Mac : version, requêtes, débit, tokens par seconde, sessions, erreurs, historique du jour, quotas, estimation du coût et adresses utilisées.
+- Si la passerelle s'arrête, l'app de la barre la relance seule en une quinzaine de secondes.
+- `privacy-gateway stats` donne les mêmes chiffres en JSON.
+
 ## 0.4.2
 
 - Une mise à jour ne coupe plus les sessions : un relais prend les nouvelles requêtes pendant que l'ancienne passerelle finit les siennes.

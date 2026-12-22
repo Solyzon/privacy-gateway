@@ -1,0 +1,189 @@
+package gateway
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+type HourStats struct {
+	Hour     int   `json:"hour"`
+	Requests int   `json:"requests"`
+	Errors   int   `json:"errors"`
+	Output   int64 `json:"output_tokens"`
+}
+
+type ErrorLine struct {
+	At     time.Time `json:"at"`
+	Status int       `json:"status"`
+	Error  string    `json:"error"`
+}
+
+type Endpoint struct {
+	Address  string `json:"address"`
+	Requests int    `json:"requests"`
+}
+
+type Stats struct {
+	Requests        int         `json:"requests"`
+	Errors          int         `json:"errors"`
+	Input           int64       `json:"input_tokens"`
+	Output          int64       `json:"output_tokens"`
+	Sessions        int         `json:"sessions"`
+	ActiveSessions  int         `json:"active_sessions"`
+	PerMinute       float64     `json:"requests_per_minute"`
+	TokensPerSecond float64     `json:"tokens_per_second"`
+	FirstByteMS     int         `json:"first_byte_ms"`
+	ConnectMS       int         `json:"connect_ms"`
+	Cost            *float64    `json:"cost_usd,omitempty"`
+	CostAtMidnight  *float64    `json:"cost_at_midnight_usd,omitempty"`
+	Quota5h         *float64    `json:"quota_5h,omitempty"`
+	Quota7d         *float64    `json:"quota_7d,omitempty"`
+	Hours           []HourStats `json:"hours"`
+	LastErrors      []ErrorLine `json:"last_errors"`
+	Endpoints       []Endpoint  `json:"endpoints"`
+}
+
+type modelPrice struct {
+	Input     float64 `json:"input"`
+	Output    float64 `json:"output"`
+	CacheRead float64 `json:"cache_read"`
+}
+
+// Un 499 est une requête que le client a lui-même interrompue, un 404 sur / sa sonde de présence.
+const failed = "(status <> 499 and path <> '/' and (status >= 400 or status = 0 or coalesce(error, '') <> ''))"
+
+// DayStats résume la journée locale de now, lue dans usage.db sans y écrire. Sans fichier de prix, le coût est absent.
+func DayStats(path, prices string, now time.Time) (Stats, error) {
+	stats := Stats{Hours: []HourStats{}, LastErrors: []ErrorLine{}, Endpoints: []Endpoint{}}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		return stats, err
+	}
+	defer db.Close()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	since := float64(midnight.Unix())
+	seconds := float64(now.UnixMilli()) / 1000
+
+	row := db.QueryRow(`select count(*), coalesce(sum(`+failed+`), 0),
+		coalesce(sum(coalesce(input_tokens, 0) + coalesce(cache_creation_input_tokens, 0) + coalesce(cache_read_input_tokens, 0)), 0),
+		coalesce(sum(output_tokens), 0), count(distinct nullif(session, '')),
+		count(distinct case when at > ? then nullif(session, '') end), coalesce(sum(at > ?), 0) / 5.0
+		from requests where at >= ?`, seconds-600, seconds-300, since)
+	if err := row.Scan(&stats.Requests, &stats.Errors, &stats.Input, &stats.Output, &stats.Sessions, &stats.ActiveSessions, &stats.PerMinute); err != nil {
+		return stats, err
+	}
+	row = db.QueryRow(`select coalesce(sum(output_tokens) * 1000.0 / nullif(sum(ms - first_byte_ms), 0), 0), cast(coalesce(avg(first_byte_ms), 0) as integer)
+		from (select output_tokens, ms, first_byte_ms from requests where at >= ? and output_tokens > 0 and ms - first_byte_ms > 500 order by at desc limit 20)`, since)
+	if err := row.Scan(&stats.TokensPerSecond, &stats.FirstByteMS); err != nil {
+		return stats, err
+	}
+	if err := db.QueryRow("select connect_ms from requests where connect_ms > 0 order by at desc limit 1").Scan(&stats.ConnectMS); err != nil && err != sql.ErrNoRows {
+		return stats, err
+	}
+	var short, long sql.NullFloat64
+	if err := db.QueryRow("select quota_5h, quota_7d from requests where quota_7d is not null order by at desc limit 1").Scan(&short, &long); err != nil && err != sql.ErrNoRows {
+		return stats, err
+	}
+	if short.Valid {
+		stats.Quota5h = &short.Float64
+	}
+	if long.Valid {
+		stats.Quota7d = &long.Float64
+	}
+
+	if err := each(db, func(rows *sql.Rows) error {
+		var h HourStats
+		if err := rows.Scan(&h.Hour, &h.Requests, &h.Errors, &h.Output); err != nil {
+			return err
+		}
+		stats.Hours = append(stats.Hours, h)
+		return nil
+	}, `select cast((at - ?) / 3600 as integer), count(*), sum(`+failed+`), coalesce(sum(output_tokens), 0)
+		from requests where at >= ? group by 1 order by 1`, since, since); err != nil {
+		return stats, err
+	}
+	if err := each(db, func(rows *sql.Rows) error {
+		var at float64
+		var line ErrorLine
+		if err := rows.Scan(&at, &line.Status, &line.Error); err != nil {
+			return err
+		}
+		line.At = time.UnixMilli(int64(at * 1000))
+		stats.LastErrors = append(stats.LastErrors, line)
+		return nil
+	}, `select at, coalesce(status, 0), substr(coalesce(error, ''), 1, 160) from requests where at >= ? and `+failed+` order by at desc limit 5`, since); err != nil {
+		return stats, err
+	}
+	if err := each(db, func(rows *sql.Rows) error {
+		var e Endpoint
+		if err := rows.Scan(&e.Address, &e.Requests); err != nil {
+			return err
+		}
+		stats.Endpoints = append(stats.Endpoints, e)
+		return nil
+	}, `select remote_addr, count(*) from requests where at >= ? and remote_addr <> '' group by 1 order by 2 desc limit 4`, since); err != nil {
+		return stats, err
+	}
+	return stats, stats.price(db, prices, since, now.Sub(midnight))
+}
+
+func (s *Stats) price(db *sql.DB, prices string, since float64, elapsed time.Duration) error {
+	data, err := os.ReadFile(prices)
+	if err != nil {
+		return nil
+	}
+	known, err := readPrices(data)
+	if err != nil {
+		return err
+	}
+	total := 0.0
+	err = each(db, func(rows *sql.Rows) error {
+		var model string
+		var input, output, read, written float64
+		if err := rows.Scan(&model, &input, &output, &read, &written); err != nil {
+			return err
+		}
+		for name, p := range known {
+			if model == name || strings.HasPrefix(model, name+"-20") {
+				total += (input*p.Input + output*p.Output + read*p.CacheRead + written*p.Input*2) / 1e6
+			}
+		}
+		return nil
+	}, `select model, coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0), coalesce(sum(cache_read_input_tokens), 0),
+		coalesce(sum(cache_creation_input_tokens), 0) from requests where at >= ? and model <> '' group by 1`, since)
+	if err != nil {
+		return err
+	}
+	s.Cost = &total
+	if elapsed >= 3*time.Hour {
+		projected := total * float64(24*time.Hour) / float64(elapsed)
+		s.CostAtMidnight = &projected
+	}
+	return nil
+}
+
+func readPrices(data []byte) (map[string]modelPrice, error) {
+	var file struct {
+		Prices map[string]modelPrice `json:"prices"`
+	}
+	err := json.Unmarshal(data, &file)
+	return file.Prices, err
+}
+
+func each(db *sql.DB, scan func(*sql.Rows) error, query string, args ...any) error {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help dev stop verify live build release install
+.PHONY: help dev stop verify live build release install menubar
 
 help: ## liste les commandes du dépôt
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-7s %s\n", $$1, $$2}'
@@ -32,3 +32,6 @@ release: ## binaires macOS et Linux et SHA256SUMS dans dist/release, version tir
 
 install: build ## installe la passerelle sur ce poste et y branche Claude Code
 	dist/privacy-gateway install
+
+menubar: ## état de la passerelle dans la barre des menus du Mac, compilé puis installé pour ce compte
+	menubar/install.sh

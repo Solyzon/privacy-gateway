@@ -1,0 +1,315 @@
+import Charts
+import SwiftUI
+
+struct Hour: Decodable, Identifiable {
+    let hour, requests, errors: Int
+    var id: Int { hour }
+}
+
+struct Failure: Decodable, Identifiable {
+    let at: String
+    let status: Int
+    let error: String
+    var id: String { at }
+}
+
+struct Endpoint: Decodable, Identifiable {
+    let address: String
+    let requests: Int
+    var id: String { address }
+}
+
+struct Stats: Decodable {
+    let requests, errors, sessions, activeSessions, firstByteMs, connectMs: Int
+    let inputTokens, outputTokens: Int
+    let requestsPerMinute, tokensPerSecond: Double
+    let costUsd, costAtMidnightUsd: Double?
+    let quota5h, quota7d: Double?
+    let hours: [Hour]
+    let lastErrors: [Failure]
+    let endpoints: [Endpoint]
+
+    enum CodingKeys: String, CodingKey {
+        case requests, errors, sessions, hours, endpoints
+        case activeSessions = "active_sessions", firstByteMs = "first_byte_ms", connectMs = "connect_ms"
+        case inputTokens = "input_tokens", outputTokens = "output_tokens"
+        case requestsPerMinute = "requests_per_minute", tokensPerSecond = "tokens_per_second"
+        case costUsd = "cost_usd", costAtMidnightUsd = "cost_at_midnight_usd"
+        case quota5h = "quota_5h", quota7d = "quota_7d", lastErrors = "last_errors"
+    }
+}
+
+let gatewayURL = "http://127.0.0.1:8787"
+let userHome = FileManager.default.homeDirectoryForCurrentUser
+let gatewayBinary = userHome.appendingPathComponent(".solyzon/privacy-gateway/bin/privacy-gateway")
+
+@discardableResult
+func gateway(_ arguments: String...) async -> (status: Int32, output: Data) {
+    await withCheckedContinuation { done in
+        DispatchQueue.global(qos: .utility).async {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = gatewayBinary
+            process.arguments = arguments
+            process.standardOutput = pipe
+            process.standardError = pipe
+            do { try process.run() } catch {
+                done.resume(returning: (-1, Data(error.localizedDescription.utf8)))
+                return
+            }
+            let output = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            done.resume(returning: (process.terminationStatus, output))
+        }
+    }
+}
+
+@MainActor
+final class Monitor: ObservableObject {
+    @Published var version: String?
+    @Published var stats: Stats?
+    @Published var publicAddress = ""
+    @Published var problem = ""
+    @Published var relaunching = false
+    private var misses = 0
+    private var nextRelaunch = Date.distantPast
+    private let session: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.timeoutIntervalForRequest = 3
+        return URLSession(configuration: settings)
+    }()
+
+    init() {
+        Task { await watch() }
+    }
+
+    private func watch() async {
+        var tick = 0
+        while true {
+            await checkHealth()
+            if tick % 6 == 0 { await refresh() }
+            if tick % 120 == 0 { await readAddress() }
+            tick += 1
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    private func checkHealth() async {
+        struct Health: Decodable { let version: String }
+        if let (data, _) = try? await session.data(from: URL(string: gatewayURL + "/healthz")!),
+           let health = try? JSONDecoder().decode(Health.self, from: data) {
+            version = health.version
+            misses = 0
+            return
+        }
+        misses += 1
+        guard misses >= 2 else { return }
+        version = nil
+        if misses >= 3, Date() >= nextRelaunch, isWired { await relaunch() }
+    }
+
+    private var isWired: Bool {
+        guard let data = try? Data(contentsOf: userHome.appendingPathComponent(".claude/settings.json")),
+              let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let environment = settings["env"] as? [String: Any] else { return false }
+        return environment["ANTHROPIC_BASE_URL"] as? String == gatewayURL
+    }
+
+    func relaunch() async {
+        guard !relaunching else { return }
+        relaunching = true
+        nextRelaunch = Date().addingTimeInterval(60)
+        let result = await gateway("install")
+        problem = result.status == 0 ? "" : String(decoding: result.output, as: UTF8.self)
+        relaunching = false
+    }
+
+    func refresh() async {
+        let result = await gateway("stats")
+        guard result.status == 0 else {
+            problem = String(decoding: result.output, as: UTF8.self)
+            return
+        }
+        do {
+            stats = try JSONDecoder().decode(Stats.self, from: result.output)
+            problem = ""
+        } catch { problem = "Chiffres illisibles : \(error.localizedDescription)" }
+    }
+
+    private func readAddress() async {
+        guard let (data, _) = try? await session.data(from: URL(string: "https://api.anthropic.com/cdn-cgi/trace")!) else { return }
+        publicAddress = String(decoding: data, as: UTF8.self).split(separator: "\n")
+            .first { $0.hasPrefix("ip=") }.map { String($0.dropFirst(3)) } ?? ""
+    }
+}
+
+let french = Locale(identifier: "fr_FR")
+
+func compact(_ value: Int) -> String {
+    switch value {
+    case 1_000_000_000...: (Double(value) / 1e9).formatted(.number.precision(.fractionLength(1)).locale(french)) + " Md"
+    case 1_000_000...: (Double(value) / 1e6).formatted(.number.precision(.fractionLength(1)).locale(french)) + " M"
+    default: value.formatted(.number.locale(french))
+    }
+}
+
+func decimal(_ value: Double, _ digits: Int) -> String {
+    value.formatted(.number.precision(.fractionLength(digits)).locale(french))
+}
+
+struct FailureGroup: Identifiable {
+    let id, time, text: String
+    var count = 1
+}
+
+func grouped(_ failures: [Failure]) -> [FailureGroup] {
+    var groups: [FailureGroup] = []
+    for failure in failures {
+        let text = failure.status > 0 ? "\(failure.status) \(failure.error)" : failure.error
+        if groups.last?.text == text {
+            groups[groups.count - 1].count += 1
+        } else {
+            groups.append(FailureGroup(id: failure.id, time: String(failure.at.dropFirst(11).prefix(5)), text: text))
+        }
+    }
+    return groups
+}
+
+@MainActor
+func menuBarSymbol(_ name: String) -> NSImage {
+    let size = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+    let image = NSImage(systemSymbolName: name, accessibilityDescription: "Passerelle Solyzon")?.withSymbolConfiguration(size) ?? NSImage()
+    image.isTemplate = true
+    return image
+}
+
+struct Line: View {
+    let name: String
+    let value: String
+    var color: Color = .primary
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).foregroundStyle(.secondary)
+            Spacer(minLength: 16)
+            Text(value).monospacedDigit().foregroundStyle(color).textSelection(.enabled).multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct Quota: View {
+    let name: String
+    let value: Double
+
+    var body: some View {
+        HStack {
+            Text(name).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
+            ProgressView(value: min(max(value, 0), 1)).tint(value >= 0.9 ? .red : value >= 0.7 ? .orange : .green)
+            Text("\(Int((value * 100).rounded())) %").monospacedDigit().frame(width: 44, alignment: .trailing)
+        }
+    }
+}
+
+struct Panel: View {
+    @ObservedObject var monitor: Monitor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Passerelle Solyzon").font(.headline)
+                Spacer()
+                if let version = monitor.version {
+                    Text(version).foregroundStyle(.green).monospacedDigit()
+                } else {
+                    Text(monitor.relaunching ? "Relance en cours" : "Arrêtée").foregroundStyle(.red)
+                }
+            }
+            if let stats = monitor.stats { figures(stats) }
+            if !monitor.problem.isEmpty {
+                Text(monitor.problem).font(.caption).foregroundStyle(.red).lineLimit(4).textSelection(.enabled)
+            }
+            Divider()
+            HStack {
+                Button("Relancer la passerelle") { Task { await monitor.relaunch() } }.disabled(monitor.relaunching)
+                Spacer()
+                Button("Quitter") { NSApplication.shared.terminate(nil) }
+            }
+        }
+        .font(.callout)
+        .padding(14)
+        .frame(width: 340)
+        .task { await monitor.refresh() }
+    }
+
+    @ViewBuilder private func figures(_ stats: Stats) -> some View {
+        VStack(spacing: 5) {
+            Line(name: "Débit", value: "\(decimal(stats.requestsPerMinute, 1)) requêtes/min")
+            Line(name: "Écriture", value: "\(Int(stats.tokensPerSecond.rounded())) tok/s")
+            Line(name: "Première réponse", value: "\(decimal(Double(stats.firstByteMs) / 1000, 1)) s")
+            Line(name: "Ping Anthropic", value: "\(stats.connectMs) ms")
+            Line(name: "Sessions en cours", value: "\(stats.activeSessions)")
+        }
+        Divider()
+        Text("Aujourd'hui").font(.subheadline.bold())
+        Chart(stats.hours) { hour in
+            BarMark(x: .value("Heure", hour.hour), y: .value("Requêtes", hour.requests - hour.errors), width: 8).foregroundStyle(.blue)
+            BarMark(x: .value("Heure", hour.hour), y: .value("Erreurs", hour.errors), width: 8).foregroundStyle(.red)
+        }
+        .chartXScale(domain: -0.5 ... 23.5)
+        .chartXAxis { AxisMarks(values: [0, 6, 12, 18, 23]) { value in AxisValueLabel { Text("\(value.as(Int.self) ?? 0) h") } } }
+        .frame(height: 76)
+        .accessibilityLabel("Requêtes par heure, erreurs en rouge")
+        VStack(spacing: 5) {
+            Line(name: "Requêtes", value: compact(stats.requests))
+            Line(name: "Erreurs", value: "\(stats.errors)", color: stats.errors > 0 ? .orange : .primary)
+            Line(name: "Sessions", value: "\(stats.sessions)")
+            Line(name: "Tokens lus", value: compact(stats.inputTokens))
+            Line(name: "Tokens écrits", value: compact(stats.outputTokens))
+            if let cost = stats.costUsd { Line(name: "Équivalent API", value: "environ \(decimal(cost, 0)) $") }
+            if let cost = stats.costAtMidnightUsd { Line(name: "À minuit, à ce rythme", value: "environ \(decimal(cost, 0)) $") }
+        }
+        if let quota = stats.quota5h { Quota(name: "5 heures", value: quota) }
+        if let quota = stats.quota7d { Quota(name: "7 jours", value: quota) }
+        if !stats.lastErrors.isEmpty {
+            Divider()
+            Text("Dernières erreurs").font(.subheadline.bold())
+            ForEach(grouped(stats.lastErrors)) { group in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(group.time).foregroundStyle(.secondary).monospacedDigit().frame(width: 40, alignment: .leading)
+                    Text(group.text).lineLimit(3).textSelection(.enabled)
+                    Spacer(minLength: 8)
+                    if group.count > 1 { Text("\(group.count) fois").foregroundStyle(.secondary).fixedSize() }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        Divider()
+        VStack(spacing: 5) {
+            if !monitor.publicAddress.isEmpty { Line(name: "Mon adresse", value: monitor.publicAddress) }
+            ForEach(stats.endpoints) { endpoint in
+                Line(name: endpoint.address, value: "\(compact(endpoint.requests)) req")
+            }
+        }
+        .font(.caption)
+    }
+}
+
+@main
+struct GatewayBar: App {
+    @StateObject private var monitor = Monitor()
+
+    var body: some Scene {
+        MenuBarExtra {
+            Panel(monitor: monitor)
+        } label: {
+            if monitor.version == nil {
+                Image(nsImage: menuBarSymbol("exclamationmark.shield.fill"))
+                Text("Passerelle arrêtée")
+            } else {
+                Image(nsImage: menuBarSymbol("lock.shield"))
+                if let stats = monitor.stats { Text("\(Int(stats.requestsPerMinute.rounded()))/min \(Int(stats.tokensPerSecond.rounded())) tok/s") }
+            }
+        }
+        .menuBarExtraStyle(.window)
+    }
+}

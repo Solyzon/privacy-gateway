@@ -73,8 +73,12 @@ Restart your open Claude Code sessions so they pick up the new setting.
 ```bash
 privacy-gateway status    # one-line summary
 privacy-gateway audit     # exits 1 on any gap: service down, setting missing, canary leaking, agent talking to the API directly
+privacy-gateway stats     # today's requests, speed, errors, cost estimate and addresses, in JSON
 privacy-gateway uninstall # removes the setting first, then the service
 ```
+
+On a Mac, `make menubar` builds and installs an app that shows these figures in the menu bar and
+restarts the gateway when it stops answering.
 
 If the binary is gone, remove `ANTHROPIC_BASE_URL` from `env` in `~/.claude/settings.json`.
 

@@ -21,9 +21,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.4.2"
+var version = "0.5.0"
 
-const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | notice --session <id> | version`
+const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | notice --session <id> | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -54,6 +54,8 @@ func main() {
 		fmt.Printf("service   %s\nhealthz   %v\nréglage   ANTHROPIC_BASE_URL=%s\n", state, running && service.Healthy(svc.URL()), url)
 	case "audit":
 		os.Exit(runAudit(svc, os.Args[2:]))
+	case "stats":
+		err = stats(svc)
 	case "notice":
 		notice(svc, os.Args[2:])
 	case "version":
@@ -242,6 +244,18 @@ func claudeSession(home, pid string) (string, time.Time, bool) {
 		return "", time.Time{}, false
 	}
 	return s.SessionID, time.UnixMilli(s.StartedAt), true
+}
+
+func stats(svc service.Service) error {
+	tools := os.Getenv("SOLYZON_TOOLS")
+	if tools == "" {
+		tools = filepath.Join(svc.UserHome, ".solyzon", "tools")
+	}
+	day, err := gateway.DayStats(svc.UsageDB(), filepath.Join(tools, "plugins", "core", "models.json"), time.Now())
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(day)
 }
 
 func notice(svc service.Service, args []string) {
