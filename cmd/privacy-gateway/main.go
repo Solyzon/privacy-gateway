@@ -21,7 +21,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.5.0"
+var version = "0.6.0"
 
 const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | notice --session <id> | version`
 
@@ -119,11 +119,11 @@ func auditFindings(svc service.Service) []audit.Finding {
 	}
 	defer closeDB()
 	return audit.Run(audit.Env{
-		WantURL:     svc.URL(),
-		SettingsURL: func() (string, error) { return service.BaseURL(svc.Settings()) },
-		ProcessURL:  os.Getenv(service.BaseURLKey),
-		Running:     svc.Running,
-		Healthy:     func() bool { return service.Healthy(svc.URL()) },
+		WantURL:    svc.URL(),
+		Unwired:    svc.Unwired,
+		ProcessURL: os.Getenv(service.BaseURLKey),
+		Running:    svc.Running,
+		Healthy:    func() bool { return service.Healthy(svc.URL()) },
 		Connections: func() ([]audit.Conn, error) {
 			out, err := lsof("-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn")
 			return audit.ParseLsof(out), err
@@ -150,7 +150,7 @@ func auditFindings(svc service.Service) []audit.Finding {
 		LastRequest: last,
 		Now:         time.Now(),
 		ClaudeSession: func(pid string) (string, time.Time, bool) {
-			return claudeSession(svc.UserHome, pid)
+			return claudeSession(svc.ClaudeDirs(), pid)
 		},
 	})
 }
@@ -231,19 +231,21 @@ func runAudit(svc service.Service, args []string) int {
 	return 0
 }
 
-func claudeSession(home, pid string) (string, time.Time, bool) {
+func claudeSession(dirs []string, pid string) (string, time.Time, bool) {
 	if strings.Trim(pid, "0123456789") != "" {
 		return "", time.Time{}, false
 	}
-	raw, err := os.ReadFile(filepath.Join(home, ".claude", "sessions", pid+".json"))
-	var s struct {
-		SessionID string `json:"sessionId"`
-		StartedAt int64  `json:"startedAt"`
+	for _, dir := range dirs {
+		raw, err := os.ReadFile(filepath.Join(dir, "sessions", pid+".json"))
+		var s struct {
+			SessionID string `json:"sessionId"`
+			StartedAt int64  `json:"startedAt"`
+		}
+		if err == nil && json.Unmarshal(raw, &s) == nil && s.SessionID != "" {
+			return s.SessionID, time.UnixMilli(s.StartedAt), true
+		}
 	}
-	if err != nil || json.Unmarshal(raw, &s) != nil || s.SessionID == "" {
-		return "", time.Time{}, false
-	}
-	return s.SessionID, time.UnixMilli(s.StartedAt), true
+	return "", time.Time{}, false
 }
 
 func stats(svc service.Service) error {
@@ -251,7 +253,7 @@ func stats(svc service.Service) error {
 	if tools == "" {
 		tools = filepath.Join(svc.UserHome, ".solyzon", "tools")
 	}
-	day, err := gateway.DayStats(svc.UsageDB(), filepath.Join(tools, "plugins", "core", "models.json"), time.Now())
+	day, err := gateway.DayStats(svc.UsageDB(), filepath.Join(tools, "plugins", "core", "models.json"), svc.Accounts(), time.Now())
 	if err != nil {
 		return err
 	}

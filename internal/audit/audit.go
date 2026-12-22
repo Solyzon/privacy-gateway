@@ -25,7 +25,7 @@ type Conn struct {
 
 type Env struct {
 	WantURL       string
-	SettingsURL   func() (string, error)
+	Unwired       func() []string
 	ProcessURL    string
 	Running       func() (bool, string)
 	Healthy       func() bool
@@ -51,14 +51,10 @@ func Run(e Env) []Finding {
 	add("service", running, "%s", state)
 	add("healthz", e.Healthy(), "réponse et canari de %s/healthz", e.WantURL)
 
-	url, err := e.SettingsURL()
-	switch {
-	case err != nil:
-		add("settings", false, "~/.claude/settings.json illisible : %v", err)
-	case url != e.WantURL:
-		add("settings", false, "ANTHROPIC_BASE_URL vaut %q dans ~/.claude/settings.json, %q attendu", url, e.WantURL)
-	default:
-		add("settings", true, "ANTHROPIC_BASE_URL pointe sur la passerelle")
+	if holes := e.Unwired(); len(holes) > 0 {
+		add("settings", false, "%s, %q attendu", strings.Join(holes, " ; "), e.WantURL)
+	} else {
+		add("settings", true, "ANTHROPIC_BASE_URL pointe sur la passerelle pour chaque compte")
 	}
 	if e.ProcessURL != "" && e.ProcessURL != e.WantURL {
 		add("shell", false, "ANTHROPIC_BASE_URL vaut %q dans l'environnement du shell, qui passe avant les réglages", e.ProcessURL)

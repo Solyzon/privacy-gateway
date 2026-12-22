@@ -130,7 +130,7 @@ func waitHealthy(url string, limit time.Duration) bool {
 }
 
 func (s Service) Uninstall() error {
-	if err := UnsetBaseURL(s.Settings(), s.URL()); err != nil {
+	if err := s.unwireAccounts(); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 	if err := UnsetCodex(s.CodexConfig()); err != nil {

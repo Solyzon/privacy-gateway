@@ -27,6 +27,19 @@ type Endpoint struct {
 	Requests int    `json:"requests"`
 }
 
+// Account porte la journée d'un compte et sa dernière mesure de quota ; un quota dont la fenêtre est close est absent.
+type Account struct {
+	ID       string   `json:"id"`
+	Email    string   `json:"email,omitempty"`
+	Requests int      `json:"requests"`
+	Sessions int      `json:"active_sessions"`
+	Cost     *float64 `json:"cost_usd,omitempty"`
+	Quota5h  *float64 `json:"quota_5h,omitempty"`
+	Quota7d  *float64 `json:"quota_7d,omitempty"`
+	Reset5h  int64    `json:"reset_5h,omitempty"`
+	Reset7d  int64    `json:"reset_7d,omitempty"`
+}
+
 type Stats struct {
 	Requests        int         `json:"requests"`
 	Errors          int         `json:"errors"`
@@ -40,8 +53,7 @@ type Stats struct {
 	ConnectMS       int         `json:"connect_ms"`
 	Cost            *float64    `json:"cost_usd,omitempty"`
 	CostAtMidnight  *float64    `json:"cost_at_midnight_usd,omitempty"`
-	Quota5h         *float64    `json:"quota_5h,omitempty"`
-	Quota7d         *float64    `json:"quota_7d,omitempty"`
+	Accounts        []Account   `json:"accounts"`
 	Hours           []HourStats `json:"hours"`
 	LastErrors      []ErrorLine `json:"last_errors"`
 	Endpoints       []Endpoint  `json:"endpoints"`
@@ -57,8 +69,8 @@ type modelPrice struct {
 const failed = "(status <> 499 and path <> '/' and (status >= 400 or status = 0 or coalesce(error, '') <> ''))"
 
 // DayStats résume la journée locale de now, lue dans usage.db sans y écrire. Sans fichier de prix, le coût est absent.
-func DayStats(path, prices string, now time.Time) (Stats, error) {
-	stats := Stats{Hours: []HourStats{}, LastErrors: []ErrorLine{}, Endpoints: []Endpoint{}}
+func DayStats(path, prices string, emails map[string]string, now time.Time) (Stats, error) {
+	stats := Stats{Hours: []HourStats{}, LastErrors: []ErrorLine{}, Endpoints: []Endpoint{}, Accounts: []Account{}}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
 	if err != nil {
 		return stats, err
@@ -84,15 +96,8 @@ func DayStats(path, prices string, now time.Time) (Stats, error) {
 	if err := db.QueryRow("select connect_ms from requests where connect_ms > 0 order by at desc limit 1").Scan(&stats.ConnectMS); err != nil && err != sql.ErrNoRows {
 		return stats, err
 	}
-	var short, long sql.NullFloat64
-	if err := db.QueryRow("select quota_5h, quota_7d from requests where quota_7d is not null order by at desc limit 1").Scan(&short, &long); err != nil && err != sql.ErrNoRows {
+	if err := stats.accounts(db, emails, since, seconds); err != nil {
 		return stats, err
-	}
-	if short.Valid {
-		stats.Quota5h = &short.Float64
-	}
-	if long.Valid {
-		stats.Quota7d = &long.Float64
 	}
 
 	if err := each(db, func(rows *sql.Rows) error {
@@ -131,6 +136,42 @@ func DayStats(path, prices string, now time.Time) (Stats, error) {
 	return stats, stats.price(db, prices, since, now.Sub(midnight))
 }
 
+func (s *Stats) accounts(db *sql.DB, emails map[string]string, since, now float64) error {
+	if err := each(db, func(rows *sql.Rows) error {
+		a := Account{}
+		if err := rows.Scan(&a.ID, &a.Requests, &a.Sessions); err != nil {
+			return err
+		}
+		a.Email = emails[a.ID]
+		s.Accounts = append(s.Accounts, a)
+		return nil
+	}, `select account, sum(at >= ?), count(distinct case when at > ? then nullif(session, '') end)
+		from requests where account <> '' and at >= ? group by 1 order by 2 desc, 1`, since, now-600, now-7*86400); err != nil {
+		return err
+	}
+	for i := range s.Accounts {
+		a := &s.Accounts[i]
+		for _, window := range []struct {
+			name  string
+			quota **float64
+			reset *int64
+		}{{"5h", &a.Quota5h, &a.Reset5h}, {"7d", &a.Quota7d, &a.Reset7d}} {
+			var used float64
+			var reset int64
+			err := db.QueryRow(`select quota_`+window.name+`, coalesce(cast(json_extract(record, '$.response_headers."anthropic-ratelimit-unified-`+window.name+`-reset"') as integer), 0)
+				from requests where account = ? and at >= ? and quota_`+window.name+` is not null order by at desc limit 1`, a.ID, now-7*86400).Scan(&used, &reset)
+			if err == sql.ErrNoRows || (err == nil && float64(reset) <= now) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			*window.quota, *window.reset = &used, reset
+		}
+	}
+	return nil
+}
+
 func (s *Stats) price(db *sql.DB, prices string, since float64, elapsed time.Duration) error {
 	data, err := os.ReadFile(prices)
 	if err != nil {
@@ -140,25 +181,31 @@ func (s *Stats) price(db *sql.DB, prices string, since float64, elapsed time.Dur
 	if err != nil {
 		return err
 	}
-	total := 0.0
+	total, byAccount := 0.0, map[string]float64{}
 	err = each(db, func(rows *sql.Rows) error {
-		var model string
+		var account, model string
 		var input, output, read, written float64
-		if err := rows.Scan(&model, &input, &output, &read, &written); err != nil {
+		if err := rows.Scan(&account, &model, &input, &output, &read, &written); err != nil {
 			return err
 		}
 		for name, p := range known {
 			if model == name || strings.HasPrefix(model, name+"-20") {
-				total += (input*p.Input + output*p.Output + read*p.CacheRead + written*p.Input*2) / 1e6
+				cost := (input*p.Input + output*p.Output + read*p.CacheRead + written*p.Input*2) / 1e6
+				total += cost
+				byAccount[account] += cost
 			}
 		}
 		return nil
-	}, `select model, coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0), coalesce(sum(cache_read_input_tokens), 0),
-		coalesce(sum(cache_creation_input_tokens), 0) from requests where at >= ? and model <> '' group by 1`, since)
+	}, `select coalesce(account, ''), model, coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0), coalesce(sum(cache_read_input_tokens), 0),
+		coalesce(sum(cache_creation_input_tokens), 0) from requests where at >= ? and model <> '' group by 1, 2`, since)
 	if err != nil {
 		return err
 	}
 	s.Cost = &total
+	for i := range s.Accounts {
+		cost := byAccount[s.Accounts[i].ID]
+		s.Accounts[i].Cost = &cost
+	}
 	if elapsed >= 3*time.Hour {
 		projected := total * float64(24*time.Hour) / float64(elapsed)
 		s.CostAtMidnight = &projected

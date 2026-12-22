@@ -19,23 +19,38 @@ struct Endpoint: Decodable, Identifiable {
     var id: String { address }
 }
 
+struct Account: Decodable, Identifiable {
+    let id: String
+    let email: String?
+    let requests, activeSessions: Int
+    let costUsd, quota5h, quota7d: Double?
+    let reset5h, reset7d: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, email, requests, activeSessions = "active_sessions", costUsd = "cost_usd"
+        case quota5h = "quota_5h", quota7d = "quota_7d", reset5h = "reset_5h", reset7d = "reset_7d"
+    }
+
+    var name: String { email ?? "compte \(id.prefix(8))" }
+}
+
 struct Stats: Decodable {
     let requests, errors, sessions, activeSessions, firstByteMs, connectMs: Int
     let inputTokens, outputTokens: Int
     let requestsPerMinute, tokensPerSecond: Double
     let costUsd, costAtMidnightUsd: Double?
-    let quota5h, quota7d: Double?
+    let accounts: [Account]
     let hours: [Hour]
     let lastErrors: [Failure]
     let endpoints: [Endpoint]
 
     enum CodingKeys: String, CodingKey {
-        case requests, errors, sessions, hours, endpoints
+        case requests, errors, sessions, hours, endpoints, accounts
         case activeSessions = "active_sessions", firstByteMs = "first_byte_ms", connectMs = "connect_ms"
         case inputTokens = "input_tokens", outputTokens = "output_tokens"
         case requestsPerMinute = "requests_per_minute", tokensPerSecond = "tokens_per_second"
         case costUsd = "cost_usd", costAtMidnightUsd = "cost_at_midnight_usd"
-        case quota5h = "quota_5h", quota7d = "quota_7d", lastErrors = "last_errors"
+        case lastErrors = "last_errors"
     }
 }
 
@@ -200,13 +215,45 @@ struct Line: View {
 struct Quota: View {
     let name: String
     let value: Double
+    let reset: Double?
+
+    private var color: Color { value >= 0.9 ? .red : value >= 0.7 ? .orange : .green }
 
     var body: some View {
         HStack {
-            Text(name).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
-            ProgressView(value: min(max(value, 0), 1)).tint(value >= 0.9 ? .red : value >= 0.7 ? .orange : .green)
-            Text("\(Int((value * 100).rounded())) %").monospacedDigit().frame(width: 44, alignment: .trailing)
+            Text(name).foregroundStyle(.secondary).frame(width: 56, alignment: .leading)
+            Capsule().fill(.quaternary).frame(height: 5).overlay(alignment: .leading) {
+                GeometryReader { area in Capsule().fill(color).frame(width: area.size.width * min(max(value, 0), 1)) }
+            }
+            Text("\(Int((value * 100).rounded())) %").monospacedDigit().frame(width: 42, alignment: .trailing)
+            if let reset { Text(moment(reset)).foregroundStyle(.secondary).frame(width: 78, alignment: .trailing).help("Remise à zéro du quota") }
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+func moment(_ seconds: Double) -> String {
+    Date(timeIntervalSince1970: seconds).formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(french))
+}
+
+struct AccountView: View {
+    let account: Account
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(account.name).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            if let quota = account.quota5h { Quota(name: "5 heures", value: quota, reset: account.reset5h) }
+            if let quota = account.quota7d { Quota(name: "7 jours", value: quota, reset: account.reset7d) }
+            Text(summary).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var summary: String {
+        var parts = ["\(compact(account.requests)) requêtes aujourd'hui"]
+        if account.activeSessions > 0 { parts.append("\(account.activeSessions) en cours") }
+        if let cost = account.costUsd, cost >= 1 { parts.append("environ \(decimal(cost, 0)) $") }
+        if account.quota5h == nil, account.quota7d == nil { parts.append("quota pas mesuré depuis sa remise à zéro") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -268,8 +315,11 @@ struct Panel: View {
             if let cost = stats.costUsd { Line(name: "Équivalent API", value: "environ \(decimal(cost, 0)) $") }
             if let cost = stats.costAtMidnightUsd { Line(name: "À minuit, à ce rythme", value: "environ \(decimal(cost, 0)) $") }
         }
-        if let quota = stats.quota5h { Quota(name: "5 heures", value: quota) }
-        if let quota = stats.quota7d { Quota(name: "7 jours", value: quota) }
+        if !stats.accounts.isEmpty {
+            Divider()
+            Text(stats.accounts.count > 1 ? "Comptes" : "Compte").font(.subheadline.bold())
+            ForEach(stats.accounts) { AccountView(account: $0) }
+        }
         if !stats.lastErrors.isEmpty {
             Divider()
             Text("Dernières erreurs").font(.subheadline.bold())

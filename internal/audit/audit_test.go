@@ -15,10 +15,10 @@ var now = time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 
 func healthy(t *testing.T) Env {
 	return Env{
-		WantURL:     want,
-		SettingsURL: func() (string, error) { return want, nil },
-		Running:     func() (bool, string) { return true, "agent launchd actif" },
-		Healthy:     func() bool { return true },
+		WantURL: want,
+		Unwired: func() []string { return nil },
+		Running: func() (bool, string) { return true, "agent launchd actif" },
+		Healthy: func() bool { return true },
 		Connections: func() ([]Conn, error) {
 			return []Conn{{PID: "10", Command: "privacy-gateway", Remote: "160.79.104.10"}}, nil
 		},
@@ -55,7 +55,7 @@ func TestEachHoleIsReported(t *testing.T) {
 	cases := map[string]func(*Env){
 		"service":  func(e *Env) { e.Running = func() (bool, string) { return false, "agent launchd absent" } },
 		"healthz":  func(e *Env) { e.Healthy = func() bool { return false } },
-		"settings": func(e *Env) { e.SettingsURL = func() (string, error) { return "", nil } },
+		"settings": func(e *Env) { e.Unwired = func() []string { return []string{"~/.claude-2/settings.json"} } },
 		"codex":    func(e *Env) { e.Codex = func() (bool, string) { return true, "" } },
 		"shell":    func(e *Env) { e.ProcessURL = "https://api.anthropic.com" },
 		"key":      func(e *Env) { e.DamagedKeys = []string{"key.damaged-1"} },

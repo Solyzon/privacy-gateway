@@ -242,7 +242,7 @@ func (s Service) Install() error {
 	if !waitFor(startLimit, func() bool { return Healthy(s.URL()) }) {
 		return errors.New("the gateway does not answer on " + s.URL() + ", Claude Code settings left unchanged")
 	}
-	if err := SetBaseURL(s.Settings(), s.URL()); err != nil {
+	if err := s.wireAccounts(); err != nil {
 		return err
 	}
 	if s.CodexUsed() {

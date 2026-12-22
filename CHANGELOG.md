@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Chaque compte Claude a sa ligne dans la barre des menus : quotas et heure de remise à zéro, requêtes, sessions en cours et coût estimé.
+- L'installation branche tous les dossiers de compte (`~/.claude`, `~/.claude-2`…), et l'audit signale celui qui parlerait en direct.
+- L'icône de la barre est plus grande et les erreurs répétées tiennent sur une ligne.
+
 ## 0.5.0
 
 - L'état de la passerelle est dans la barre des menus du Mac : version, requêtes, débit, tokens par seconde, sessions, erreurs, historique du jour, quotas, estimation du coût et adresses utilisées.

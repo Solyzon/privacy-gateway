@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -32,7 +33,7 @@ func TestDayStatsCountsOnlyTheLocalDay(t *testing.T) {
 	prices := filepath.Join(dir, "models.json")
 	os.WriteFile(prices, []byte(`{"prices":{"claude-opus-5-6":{"input":4,"cache_read":0.2,"output":20}}}`), 0o600)
 
-	got, err := DayStats(path, prices, now)
+	got, err := DayStats(path, prices, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,47 @@ func TestDayStatsCountsOnlyTheLocalDay(t *testing.T) {
 	if got.Cost == nil || math.Abs(*got.Cost-16.012) > 1e-9 || math.Abs(*got.CostAtMidnight-32.024) > 1e-9 {
 		t.Fatalf("coût inattendu : %v", got.Cost)
 	}
-	if got, err := DayStats(path, filepath.Join(dir, "absent.json"), now); err != nil || got.Cost != nil {
+	if got, err := DayStats(path, filepath.Join(dir, "absent.json"), nil, now); err != nil || got.Cost != nil {
 		t.Fatalf("sans prix le coût est absent : %v %v", got.Cost, err)
+	}
+}
+
+func TestEachAccountKeepsItsOwnQuota(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	l, err := openUsage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
+	add := func(ago time.Duration, account, week string, reset time.Time) {
+		e := usageEntry{Method: "POST", Path: "/v1/messages", Session: account, Status: 200, Model: "claude-opus-5-6",
+			Request:         requestFacts([]byte(`{"metadata":{"user_id":"{\"account_uuid\":\"` + account + `\"}"}}`)),
+			ResponseHeaders: map[string]string{"anthropic-ratelimit-unified-7d-utilization": week, "anthropic-ratelimit-unified-7d-reset": strconv.FormatInt(reset.Unix(), 10)}}
+		if err := l.insert(e, now.Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open, closed := now.Add(24*time.Hour), now.Add(-time.Hour)
+	add(2*time.Minute, "one", "0.60", open)
+	add(time.Minute, "one", "0.65", open)
+	add(30*time.Second, "two", "0.15", open)
+	add(48*time.Hour, "three", "0.90", closed)
+
+	got, err := DayStats(path, "", map[string]string{"one": "SZ_EMAIL_40c0b1f65c55"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Accounts) != 3 {
+		t.Fatalf("comptes inattendus : %+v", got.Accounts)
+	}
+	one, two, three := got.Accounts[0], got.Accounts[1], got.Accounts[2]
+	if one.Email != "SZ_EMAIL_40c0b1f65c55" || one.Requests != 2 || one.Sessions != 1 || *one.Quota7d != 0.65 || one.Reset7d != open.Unix() || one.Quota5h != nil {
+		t.Fatalf("premier compte inattendu : %+v", one)
+	}
+	if two.Requests != 1 || *two.Quota7d != 0.15 {
+		t.Fatalf("deuxième compte inattendu : %+v", two)
+	}
+	if three.Requests != 0 || three.Quota7d != nil {
+		t.Fatalf("une fenêtre close ne dit plus rien du quota : %+v", three)
 	}
 }
