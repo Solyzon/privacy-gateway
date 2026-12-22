@@ -78,7 +78,14 @@ var streetHints = []string{"rue", "avenue", "av.", "boulevard", "bd", "chemin", 
 
 var technicalMailboxes = map[string]bool{"root": true, "git": true, "ubuntu": true, "debian": true, "postgres": true, "www-data": true}
 
-var publicDomains = []string{"example.com", "example.org", "example.net", "noreply.github.com", "users.noreply.gitlab.com"}
+var publicDomains = []string{"noreply.github.com", "users.noreply.gitlab.com"}
+
+// fileSuffixes ne sont pas des domaines de premier niveau : « logo@2x.png » ou « app@prod.service » sont des fichiers.
+var fileSuffixes = map[string]bool{
+	"png": true, "jpg": true, "jpeg": true, "gif": true, "svg": true, "webp": true, "avif": true, "ico": true, "woff": true,
+	"js": true, "mjs": true, "cjs": true, "ts": true, "tsx": true, "jsx": true, "css": true, "scss": true, "html": true, "json": true, "yaml": true, "yml": true, "toml": true, "txt": true,
+	"tgz": true, "tar": true, "gz": true, "service": true, "timer": true, "target": true, "socket": true, "crt": true, "key": true, "pem": true,
+}
 
 func personalEmail(v string) bool {
 	at := strings.LastIndexByte(v, '@')
@@ -86,6 +93,12 @@ func personalEmail(v string) bool {
 		return false
 	}
 	domain := strings.ToLower(v[at+1:])
+	if fileSuffixes[domain[strings.LastIndexByte(domain, '.')+1:]] {
+		return false
+	}
+	if exampleDomain(domain) {
+		return false
+	}
 	for _, d := range publicDomains {
 		if domain == d || strings.HasSuffix(domain, "."+d) {
 			return false
@@ -104,8 +117,6 @@ func digitsOnly(v string) string {
 		return -1
 	}, v)
 }
-
-func notDigitRun(v string) bool { return digitsOnly(v) != "0123456789" }
 
 func phoneLength(v string) bool {
 	n := len(digitsOnly(v))

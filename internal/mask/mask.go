@@ -30,6 +30,7 @@ type Entry struct {
 	Token string
 	Kind  Kind
 	Name  string
+	Local bool
 }
 
 type Masker struct {
@@ -82,7 +83,9 @@ func (m *Masker) find(text string) []Finding {
 		}
 	}
 	spans = append(spans, personalFindings(text)...)
-	spans = slices.DeleteFunc(spans, func(f Finding) bool { return f.Kind == Name || onlyPlaceholder.MatchString(f.Value) })
+	spans = slices.DeleteFunc(spans, func(f Finding) bool {
+		return f.Kind == Name || onlyPlaceholder.MatchString(f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
+	})
 	sort.SliceStable(spans, func(a, b int) bool {
 		if spans[a].Start != spans[b].Start {
 			return spans[a].Start < spans[b].Start
@@ -108,6 +111,7 @@ type Record struct {
 	Kind  Kind   `json:"k"`
 	Name  string `json:"n,omitempty"`
 	Value string `json:"v"`
+	Local bool   `json:"l,omitempty"`
 }
 
 type Table struct {
@@ -126,11 +130,11 @@ func (m *Masker) NewTable() *Table {
 	return &Table{m: m, forward: map[string]string{}, backward: map[string]string{}, entries: map[string]Entry{}, values: map[string]string{}, used: map[string]bool{}}
 }
 
-func (t *Table) store(kind Kind, value, name string) string {
+func (t *Table) store(kind Kind, value, name string, local bool) string {
 	tok := t.m.token(kind, value)
 	t.forward[value] = tok
 	t.backward[tok] = value
-	t.entries[tok] = Entry{Token: tok, Kind: kind, Name: name}
+	t.entries[tok] = Entry{Token: tok, Kind: kind, Name: name, Local: local}
 	t.values[tok] = value
 	t.replacer = nil
 	return tok
@@ -139,7 +143,7 @@ func (t *Table) store(kind Kind, value, name string) string {
 func (t *Table) add(kind Kind, value, name string) string {
 	tok, ok := t.forward[value]
 	if !ok {
-		tok = t.store(kind, value, name)
+		tok = t.store(kind, value, name, commonWord(kind, value))
 		t.added++
 	}
 	if !t.used[tok] {
@@ -152,7 +156,7 @@ func (t *Table) add(kind Kind, value, name string) string {
 func (t *Table) Import(records []Record) {
 	for _, r := range records {
 		if _, ok := t.forward[r.Value]; !ok {
-			t.store(r.Kind, r.Value, r.Name)
+			t.store(r.Kind, r.Value, r.Name, r.Local)
 		}
 	}
 }
@@ -161,7 +165,7 @@ func (t *Table) Records() []Record {
 	out := make([]Record, 0, len(t.values))
 	for tok, v := range t.values {
 		e := t.entries[tok]
-		out = append(out, Record{Kind: e.Kind, Name: e.Name, Value: v})
+		out = append(out, Record{Kind: e.Kind, Name: e.Name, Value: v, Local: e.Local})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Value < out[b].Value })
 	return out
@@ -204,7 +208,7 @@ func (t *Table) known() *strings.Replacer {
 	type pair struct{ old, token string }
 	var pairs []pair
 	for v, tok := range t.forward {
-		if len(v) < remaskMinLength {
+		if len(v) < remaskMinLength || t.entries[tok].Local {
 			continue
 		}
 		pairs = append(pairs, pair{v, tok})

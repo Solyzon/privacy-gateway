@@ -15,11 +15,15 @@ type KindCount struct {
 	Count int    `json:"count"`
 }
 
-// DayMasked compte ce que les requêtes du jour ont masqué, puis ce qui est parti en clair, et rend le temps médian du masquage.
-// Une session renvoie toute sa conversation à chaque requête : seul son plus haut compte est gardé.
-func DayMasked(log string, now time.Time) (masked, visible []KindCount, medianMS float64) {
+// DayMasked compte les valeurs différentes masquées aujourd'hui, puis ce qui est parti en clair, et rend le temps médian du masquage.
+// Une session renvoie toute sa conversation à chaque requête : ses pièces en clair ne comptent que par leur plus haut nombre.
+func DayMasked(day, log string, now time.Time) (masked, visible []KindCount, medianMS float64) {
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	hidden, clear := map[string]map[string]int{}, map[string]map[string]int{}
+	hidden := map[string]int{}
+	for _, kind := range readDay(day, now) {
+		hidden[string(kind)]++
+	}
+	clear := map[string]map[string]int{}
 	var durations []float64
 	keep := func(sessions map[string]map[string]int, session string, counts map[string]int) {
 		if len(counts) > 0 && sessions[session] == nil {
@@ -41,13 +45,11 @@ func DayMasked(log string, now time.Time) (masked, visible []KindCount, medianMS
 				Time     time.Time      `json:"time"`
 				Session  string         `json:"session"`
 				MaskMS   float64        `json:"mask_ms"`
-				Masked   map[string]int `json:"masked"`
 				Unmasked map[string]int `json:"unmasked"`
 			}
 			if json.Unmarshal(lines.Bytes(), &e) != nil || e.Time.Before(midnight) {
 				continue
 			}
-			keep(hidden, e.Session, e.Masked)
 			keep(clear, e.Session, e.Unmasked)
 			if e.MaskMS > 0 {
 				durations = append(durations, e.MaskMS)
@@ -59,7 +61,7 @@ func DayMasked(log string, now time.Time) (masked, visible []KindCount, medianMS
 		slices.Sort(durations)
 		medianMS = durations[len(durations)/2]
 	}
-	return ranked(hidden), ranked(clear), medianMS
+	return ranked(map[string]map[string]int{"": hidden}), ranked(clear), medianMS
 }
 
 func ranked(sessions map[string]map[string]int) []KindCount {

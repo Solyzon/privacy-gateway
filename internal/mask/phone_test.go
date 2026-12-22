@@ -2,7 +2,7 @@ package mask
 
 import "testing"
 
-var testDigits = []string{"6", "12", "34", "56", "78"}
+var testDigits = []string{"7", "00", "42", "17", "93"}
 
 func phoneWith(prefix, separator string) string {
 	out := prefix + testDigits[0]

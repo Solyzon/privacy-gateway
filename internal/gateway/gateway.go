@@ -85,6 +85,7 @@ type Gateway struct {
 	masker   *mask.Masker
 	client   *http.Client
 	log      *statusLog
+	day      *maskedDay
 	usage    *usageLog
 	sessions *sessions
 	tables   *tables
@@ -188,6 +189,7 @@ func New(cfg Config) (*Gateway, error) {
 		masker:   mask.New(key),
 		client:   &http.Client{Transport: transport},
 		log:      &statusLog{path: filepath.Join(cfg.Home, "status.log")},
+		day:      newMaskedDay(filepath.Join(cfg.Home, DayFile), time.Now()),
 		usage:    usage,
 		sessions: newSessions(filepath.Join(cfg.Home, "sessions")),
 		tables:   tbl,
@@ -271,6 +273,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		entry.Masked = counts(tbl.Entries())
+		if err := g.day.add(tbl.Entries(), t); err != nil {
+			entry.Error = "day count not saved"
+		}
 		attachments := body.Attachments(raw)
 		for _, f := range attachments {
 			if entry.Unmasked == nil {

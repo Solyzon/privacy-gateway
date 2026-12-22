@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- La barre des menus compte chaque valeur masquée une seule fois par jour, même si elle revient dans des milliers de sessions.
+- Un nom de fichier avec un `@` (image `@2x`, unité `systemd`, certificat) n'est plus pris pour une adresse e-mail.
+- Les adresses, numéros de téléphone et secrets d'exemple restent lisibles (`exemple.fr`, tranches réservées aux fictions, `changeme`).
+- Un mot de passe fait d'un mot courant est masqué à sa place, sans abîmer ce mot dans le reste de la conversation.
+
 ## 0.7.0
 
 - Les SIREN, SIRET, numéros de TVA, BIC, dates de naissance et numéros de passeport sont masqués.

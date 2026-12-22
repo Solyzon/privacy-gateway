@@ -116,10 +116,10 @@ func TestDumpPersonalDataIsMasked(t *testing.T) {
 func TestProseIsMasked(t *testing.T) {
 	social := nir("2850775123456")
 	account := iban("DE", "370400440532013000")
-	prose := "Mme Camille Durand (camille.durand@orange.fr, 06 12 34 56 78, +44 20 7946 0958) " +
+	prose := "Mme Camille Durand (camille.durand@orange.fr, 07 00 42 17 93, +33 7 00 42 17 94) " +
 		"a pour numéro " + social + " et son compte est " + account + ". Carte 4111 1111 1111 1111."
 	out, _ := maskOne(testMasker(), prose)
-	for _, v := range []string{"camille.durand@orange.fr", "06 12 34 56 78", "+44 20 7946 0958", social, account, "4111 1111 1111 1111"} {
+	for _, v := range []string{"camille.durand@orange.fr", "07 00 42 17 93", "+33 7 00 42 17 94", social, account, "4111 1111 1111 1111"} {
 		if strings.Contains(out, v) {
 			t.Errorf("%q left in clear: %s", v, out)
 		}
@@ -128,7 +128,7 @@ func TestProseIsMasked(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	text, _ := dump(20)
-	for _, in := range []string{env, text, "rien à masquer ici, version 1.2.3 et user@example.com"} {
+	for _, in := range []string{env, text, "rien à masquer ici, version 1.2.3 et user@example.com", "logo@2x.png icon@3x.webp getty@tty1.service ca@prod.crt"} {
 		out, table := maskOne(testMasker(), in)
 		if got := table.Unmask(out); got != in {
 			t.Errorf("round trip changed the text:\n%s\n%s", in, got)

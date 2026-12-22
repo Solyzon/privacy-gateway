@@ -21,7 +21,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.7.0"
+var version = "0.7.1"
 
 const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | notice --session <id> | version`
 
@@ -257,7 +257,7 @@ func stats(svc service.Service) error {
 	if err != nil {
 		return err
 	}
-	day.Masked, day.Visible, day.MaskMS = gateway.DayMasked(svc.StatusLog(), time.Now())
+	day.Masked, day.Visible, day.MaskMS = gateway.DayMasked(filepath.Join(svc.Home, gateway.DayFile), svc.StatusLog(), time.Now())
 	return json.NewEncoder(os.Stdout).Encode(day)
 }
 
