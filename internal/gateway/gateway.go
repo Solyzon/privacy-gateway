@@ -42,6 +42,7 @@ type Config struct {
 	OpenAI   string
 	Home     string
 	Version  string
+	PerUser  bool
 }
 
 const (
@@ -86,7 +87,7 @@ type Gateway struct {
 	client   *http.Client
 	log      *statusLog
 	day      *maskedDay
-	usage    *usageLog
+	usage    *journal
 	sessions *sessions
 	tables   *tables
 	canary   string
@@ -128,6 +129,9 @@ func (g *Gateway) Maintain(ctx context.Context, every time.Duration) {
 	for {
 		g.tables.prune()
 		g.sessions.prune()
+		if err := g.usage.split(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "journal :", err)
+		}
 		g.usage.checkpoint()
 		select {
 		case <-ctx.Done():
@@ -180,7 +184,7 @@ func New(cfg Config) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	usage, err := openUsage(filepath.Join(cfg.Home, "usage.db"))
+	usage, err := openJournal(cfg.Home)
 	if err != nil {
 		return nil, err
 	}
@@ -257,8 +261,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		t := time.Now()
 		session := sessionKey(r, raw)
 		entry.Session = session
+		held, err := g.tableOf(r, session)
+		if err != nil {
+			entry.Status = http.StatusForbidden
+			apiError(w, entry.Status, "permission_error", "the calling user is unknown, nothing was sent")
+			return
+		}
 		tbl := g.masker.NewTable()
-		tbl.Import(g.tables.Load(session))
+		tbl.Import(g.tables.Load(held))
 		out, err := body.MaskWith(raw, tbl)
 		entry.MaskMs = float64(time.Since(t).Microseconds()) / 1000
 		if err != nil {
@@ -268,7 +278,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		table = tbl
 		if tbl.Added() > 0 {
-			if err := g.tables.Save(session, tbl.Records()); err != nil {
+			if err := g.tables.Save(held, tbl.Records()); err != nil {
 				entry.Error = "table not saved"
 			}
 		}

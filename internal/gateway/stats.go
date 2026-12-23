@@ -3,7 +3,6 @@ package gateway
 import (
 	"database/sql"
 	"encoding/json"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -75,10 +74,10 @@ type modelPrice struct {
 // Un 499 est une requête que le client a lui-même interrompue, un 404 sur / sa sonde de présence.
 const failed = "(status <> 499 and path <> '/' and (status >= 400 or status = 0 or coalesce(error, '') <> ''))"
 
-// DayStats résume la journée locale de now, lue dans usage.db sans y écrire. Sans fichier de prix, le coût est absent.
-func DayStats(path, prices string, emails map[string]string, now time.Time) (Stats, error) {
+// DayStats résume la journée locale de now, tous comptes réunis, sans rien écrire. Sans fichier de prix, le coût est absent.
+func DayStats(home, prices string, emails map[string]string, now time.Time) (Stats, error) {
 	stats := Stats{Hours: []HourStats{}, LastErrors: []ErrorLine{}, Endpoints: []Endpoint{}, Accounts: []Account{}}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	db, err := readAll(home)
 	if err != nil {
 		return stats, err
 	}
@@ -168,7 +167,7 @@ func (s *Stats) accounts(db *sql.DB, emails map[string]string, since, now float6
 		}{{"5h", 5 * 3600, &a.Quota5h, &a.Reset5h, &a.Pace5h, &a.Full5h}, {"7d", 7 * 86400, &a.Quota7d, &a.Reset7d, &a.Pace7d, &a.Full7d}} {
 			var used float64
 			var reset int64
-			err := db.QueryRow(`select quota_`+window.name+`, coalesce(cast(json_extract(record, '$.response_headers."anthropic-ratelimit-unified-`+window.name+`-reset"') as integer), 0)
+			err := db.QueryRow(`select quota_`+window.name+`, coalesce(reset_`+window.name+`, 0)
 				from requests where account = ? and at >= ? and quota_`+window.name+` is not null order by at desc limit 1`, a.ID, now-7*86400).Scan(&used, &reset)
 			if err == sql.ErrNoRows || (err == nil && float64(reset) <= now) {
 				continue

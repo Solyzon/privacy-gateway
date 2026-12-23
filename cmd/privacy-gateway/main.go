@@ -21,9 +21,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.8.0"
+var version = "0.9.0"
 
-const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | notice --session <id> | version`
+const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -56,6 +56,8 @@ func main() {
 		os.Exit(runAudit(svc, os.Args[2:]))
 	case "stats":
 		err = stats(svc)
+	case "journal":
+		err = journal(svc, os.Args[2:])
 	case "notice":
 		notice(svc, os.Args[2:])
 	case "version":
@@ -75,8 +77,10 @@ func serve(svc service.Service, args []string) error {
 	addr := fs.String("addr", service.Addr, "listen address")
 	upstream := fs.String("upstream", "https://api.anthropic.com", "Anthropic API")
 	home := fs.String("home", svc.Home, "state folder")
+	fd := fs.Int("listen-fd", 0, "listening socket inherited from the caller, instead of --addr")
+	perUser := fs.Bool("per-user", false, "keep the masked values of each Unix user apart (Linux)")
 	fs.Parse(args)
-	g, err := gateway.New(gateway.Config{Upstream: *upstream, Home: *home, Version: version})
+	g, err := gateway.New(gateway.Config{Upstream: *upstream, Home: *home, Version: version, PerUser: *perUser})
 	if err != nil {
 		return err
 	}
@@ -86,7 +90,7 @@ func serve(svc service.Service, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	ln, err := gateway.Listen(ctx, *addr)
+	ln, err := listen(ctx, *addr, *fd)
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
@@ -98,6 +102,57 @@ func serve(svc service.Service, args []string) error {
 		go dailyAudit(ctx, svc)
 	}
 	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, 10*time.Minute)
+}
+
+func listen(ctx context.Context, addr string, fd int) (net.Listener, error) {
+	if fd == 0 {
+		return gateway.Listen(ctx, addr)
+	}
+	inherited := os.NewFile(uintptr(fd), "listener")
+	defer inherited.Close()
+	ln, err := net.FileListener(inherited)
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := ln.Addr().(*net.TCPAddr); !ok || !tcp.IP.IsLoopback() {
+		return nil, errors.Join(errors.New("the gateway only listens on a loopback address"), ln.Close())
+	}
+	return ln, nil
+}
+
+func journal(svc service.Service, args []string) error {
+	if len(args) == 0 {
+		return errors.New("journal accounts | summary | export | import")
+	}
+	fs := flag.NewFlagSet("journal", flag.ExitOnError)
+	home := fs.String("home", svc.Home, "state folder")
+	account := fs.String("account", "", "Claude account")
+	fs.Parse(args[1:])
+	if args[0] == "accounts" {
+		accounts, err := gateway.Accounts(*home)
+		for _, a := range accounts {
+			if a != gateway.NoAccount {
+				fmt.Println(a)
+			}
+		}
+		return err
+	}
+	j, err := gateway.OpenJournal(*home)
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	switch args[0] {
+	case "summary":
+		return j.Summary(*account, os.Stdout)
+	case "export":
+		return j.Export(*account, os.Stdin, os.Stdout)
+	case "import":
+		added, err := j.Import(*account, os.Stdin)
+		fmt.Println(added)
+		return err
+	}
+	return errors.New("journal accounts | summary | export | import")
 }
 
 func auditFindings(svc service.Service) []audit.Finding {
@@ -113,7 +168,7 @@ func auditFindings(svc service.Service) []audit.Finding {
 	_, port, _ := net.SplitHostPort(service.Addr)
 	pidOut, _ := lsof("-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-t")
 	damaged, _ := filepath.Glob(filepath.Join(svc.Home, "key"+gateway.DamagedKey+"*"))
-	last, closeDB, err := gateway.LastRequests(svc.UsageDB())
+	last, closeDB, err := gateway.LastRequests(svc.Home)
 	if err != nil {
 		last, closeDB = func(string) time.Time { return time.Time{} }, func() error { return nil }
 	}
@@ -253,7 +308,7 @@ func stats(svc service.Service) error {
 	if tools == "" {
 		tools = filepath.Join(svc.UserHome, ".solyzon", "tools")
 	}
-	day, err := gateway.DayStats(svc.UsageDB(), filepath.Join(tools, "plugins", "core", "models.json"), svc.Accounts(), time.Now())
+	day, err := gateway.DayStats(svc.Home, filepath.Join(tools, "plugins", "core", "models.json"), svc.Accounts(), time.Now())
 	if err != nil {
 		return err
 	}
