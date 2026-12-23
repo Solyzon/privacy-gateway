@@ -25,10 +25,12 @@ struct Account: Decodable, Identifiable {
     let requests, activeSessions: Int
     let costUsd, quota5h, quota7d: Double?
     let reset5h, reset7d: Double?
+    let pace5h, pace7d, full5h, full7d: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, email, requests, activeSessions = "active_sessions", costUsd = "cost_usd"
         case quota5h = "quota_5h", quota7d = "quota_7d", reset5h = "reset_5h", reset7d = "reset_7d"
+        case pace5h = "pace_5h", pace7d = "pace_7d", full5h = "full_5h", full7d = "full_7d"
     }
 
     var name: String { email ?? "compte \(id.prefix(8))" }
@@ -259,6 +261,27 @@ struct Quota: View {
     }
 }
 
+struct Forecast: View {
+    let pace, full: Double?
+
+    var body: some View {
+        if let pace, pace >= 0.001 {
+            HStack(spacing: 4) {
+                if let full {
+                    Text("Limite atteinte vers \(moment(full))").foregroundStyle(.orange)
+                } else {
+                    Text("Tient jusqu'à la remise à zéro")
+                }
+                Spacer()
+                Text("\(decimal(pace * 100, 1)) % par heure").monospacedDigit()
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .help("Au rythme moyen de la dernière heure, minutes creuses comprises")
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 func moment(_ seconds: Double) -> String {
     Date(timeIntervalSince1970: seconds).formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(french))
 }
@@ -269,8 +292,14 @@ struct AccountView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(account.name).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-            if let quota = account.quota5h { Quota(name: "5 heures", value: quota, reset: account.reset5h) }
-            if let quota = account.quota7d { Quota(name: "7 jours", value: quota, reset: account.reset7d) }
+            if let quota = account.quota5h {
+                Quota(name: "5 heures", value: quota, reset: account.reset5h)
+                Forecast(pace: account.pace5h, full: account.full5h)
+            }
+            if let quota = account.quota7d {
+                Quota(name: "7 jours", value: quota, reset: account.reset7d)
+                Forecast(pace: account.pace7d, full: account.full7d)
+            }
             Text(summary).font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -96,3 +96,50 @@ func TestEachAccountKeepsItsOwnQuota(t *testing.T) {
 		t.Fatalf("une fenêtre close ne dit plus rien du quota : %+v", three)
 	}
 }
+
+func TestPaceTellsWhenTheLimitComesBeforeTheReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	l, err := openUsage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
+	add := func(ago time.Duration, account string, week float64, reset time.Time) {
+		e := usageEntry{Method: "POST", Path: "/v1/messages", Session: account, Status: 200, Model: "claude-opus-5-6",
+			Request:         requestFacts([]byte(`{"metadata":{"user_id":"{\"account_uuid\":\"` + account + `\"}"}}`)),
+			ResponseHeaders: map[string]string{"anthropic-ratelimit-unified-7d-utilization": strconv.FormatFloat(math.Floor(week*100)/100, 'f', 2, 64), "anthropic-ratelimit-unified-7d-reset": strconv.FormatInt(reset.Unix(), 10)}}
+		if err := l.insert(e, now.Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	far, near := now.Add(48*time.Hour), now.Add(3*time.Hour)
+	for minute := 0; minute <= 60; minute++ {
+		ago := time.Duration(minute) * time.Minute
+		add(ago, "steady", 0.505-0.06*float64(minute)/60, far)
+		add(ago+time.Second, "saved", 0.505-0.06*float64(minute)/60, near)
+		if minute >= 40 {
+			add(ago+2*time.Second, "paused", 0.505-0.06*float64(minute-40)/60, far)
+		}
+	}
+	add(time.Minute, "single", 0.20, far)
+	got, err := DayStats(path, "", nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Account{}
+	for _, a := range got.Accounts {
+		byID[a.ID] = a
+	}
+	if a := byID["steady"]; a.Pace7d == nil || math.Abs(*a.Pace7d-0.06) > 0.004 || math.Abs(float64(a.Full7d-now.Unix())/3600-8.3) > 0.7 {
+		t.Fatalf("6 %% par heure depuis 50 %% remplissent en un peu plus de 8 heures : %+v", a)
+	}
+	if a := byID["saved"]; a.Pace7d == nil || a.Full7d != 0 {
+		t.Fatalf("la remise à zéro arrive avant la limite : %+v", a)
+	}
+	if a := byID["paused"]; a.Pace7d == nil || *a.Pace7d > 0.026 {
+		t.Fatalf("les minutes creuses comptent dans le rythme : %+v", a)
+	}
+	if a := byID["single"]; a.Pace7d != nil {
+		t.Fatalf("une seule mesure ne donne pas de rythme : %+v", a)
+	}
+}

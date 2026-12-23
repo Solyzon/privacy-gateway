@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- La barre des menus annonce, pour chaque compte, quand la limite sera atteinte au rythme moyen de la dernière heure, ou qu'elle tient jusqu'à la remise à zéro.
+
 ## 0.7.1
 
 - La barre des menus compte chaque valeur masquée une seule fois par jour, même si elle revient dans des milliers de sessions.

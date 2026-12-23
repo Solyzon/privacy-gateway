@@ -38,6 +38,10 @@ type Account struct {
 	Quota7d  *float64 `json:"quota_7d,omitempty"`
 	Reset5h  int64    `json:"reset_5h,omitempty"`
 	Reset7d  int64    `json:"reset_7d,omitempty"`
+	Pace5h   *float64 `json:"pace_5h,omitempty"`
+	Pace7d   *float64 `json:"pace_7d,omitempty"`
+	Full5h   int64    `json:"full_5h,omitempty"`
+	Full7d   int64    `json:"full_7d,omitempty"`
 }
 
 type Stats struct {
@@ -155,10 +159,13 @@ func (s *Stats) accounts(db *sql.DB, emails map[string]string, since, now float6
 	for i := range s.Accounts {
 		a := &s.Accounts[i]
 		for _, window := range []struct {
-			name  string
-			quota **float64
-			reset *int64
-		}{{"5h", &a.Quota5h, &a.Reset5h}, {"7d", &a.Quota7d, &a.Reset7d}} {
+			name   string
+			length float64
+			quota  **float64
+			reset  *int64
+			pace   **float64
+			full   *int64
+		}{{"5h", 5 * 3600, &a.Quota5h, &a.Reset5h, &a.Pace5h, &a.Full5h}, {"7d", 7 * 86400, &a.Quota7d, &a.Reset7d, &a.Pace7d, &a.Full7d}} {
 			var used float64
 			var reset int64
 			err := db.QueryRow(`select quota_`+window.name+`, coalesce(cast(json_extract(record, '$.response_headers."anthropic-ratelimit-unified-`+window.name+`-reset"') as integer), 0)
@@ -170,9 +177,42 @@ func (s *Stats) accounts(db *sql.DB, emails map[string]string, since, now float6
 				return err
 			}
 			*window.quota, *window.reset = &used, reset
+			pace, err := hourlyPace(db, a.ID, window.name, float64(reset)-window.length, now)
+			if err != nil {
+				return err
+			}
+			*window.pace = pace
+			if pace != nil && *pace > 0 {
+				if full := now + (1-used) / *pace * 3600; full < float64(reset) {
+					*window.full = int64(full)
+				}
+			}
 		}
 	}
 	return nil
+}
+
+// hourlyPace rend la part de quota consommée en moyenne par heure sur la dernière heure, minutes creuses comprises.
+// Le quota se lit par pas de 1 % : la droite calée sur toutes les mesures lisse l'escalier. Rien tant que la fenêtre a moins de dix minutes ou que l'heure porte moins de deux mesures distantes.
+func hourlyPace(db *sql.DB, account, window string, opened, now float64) (*float64, error) {
+	since := max(now-3600, opened)
+	if now-since < 600 {
+		return nil, nil
+	}
+	var count int
+	var span, at, quota, both, square sql.NullFloat64
+	err := db.QueryRow(`select count(*), max(at) - min(at), avg(at - ?1), avg(quota_`+window+`), avg((at - ?1) * quota_`+window+`), avg((at - ?1) * (at - ?1))
+		from requests where account = ?2 and at >= ?3 and quota_`+window+` is not null`, now, account, since).Scan(&count, &span, &at, &quota, &both, &square)
+	if err != nil || count < 2 {
+		return nil, err
+	}
+	spread := square.Float64 - at.Float64*at.Float64
+	if span.Float64 < 60 || spread <= 0 {
+		return nil, nil
+	}
+	slope := (both.Float64 - at.Float64*quota.Float64) / spread
+	pace := max(0, slope*span.Float64/(now-since)*3600)
+	return &pace, nil
 }
 
 func (s *Stats) price(db *sql.DB, prices string, since float64, elapsed time.Duration) error {
