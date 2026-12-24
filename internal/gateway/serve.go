@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const settle = 100 * time.Millisecond
+
 func Listen(ctx context.Context, addr string) (net.Listener, error) {
 	announced := false
 	for {
@@ -43,5 +45,9 @@ func Serve(ctx context.Context, server *http.Server, ln net.Listener, drain time
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), drain)
 	defer cancel()
+	if err := server.Shutdown(shutdown); err != nil {
+		return err
+	}
+	time.Sleep(settle)
 	return server.Shutdown(shutdown)
 }

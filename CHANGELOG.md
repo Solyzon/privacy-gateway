@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Chaque compte Claude a son propre journal, `usage/<compte>.db`. L'ancien `usage.db` est réparti au premier démarrage, pendant que la passerelle sert, puis gardé sous `usage-single.db`.
+- Le détail de chaque requête est compressé, un journal pèse environ deux fois et demie moins.
+- `journal accounts`, `summary`, `export` et `import` échangent le journal d'un compte entre deux machines, sans doublon et sans jamais mélanger deux comptes.
+- Sur une machine partagée, `--per-user` sépare les valeurs masquées de chaque utilisateur, et `--listen-fd` laisse une nouvelle version prendre la place de l'ancienne sans couper une réponse.
+
 ## 0.8.0
 
 - La barre des menus annonce, pour chaque compte, quand la limite sera atteinte au rythme moyen de la dernière heure, ou qu'elle tient jusqu'à la remise à zéro.

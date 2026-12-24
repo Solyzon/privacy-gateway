@@ -45,7 +45,6 @@ func (s Service) URL() string         { return "http://" + s.Addr }
 func (s Service) Binary() string      { return filepath.Join(s.Home, "bin", "privacy-gateway") }
 func (s Service) Settings() string    { return filepath.Join(s.UserHome, ".claude", "settings.json") }
 func (s Service) StatusLog() string   { return filepath.Join(s.Home, "status.log") }
-func (s Service) UsageDB() string     { return filepath.Join(s.Home, "usage.db") }
 func (s Service) AuditFile() string   { return filepath.Join(s.Home, "audit.json") }
 func (s Service) SessionsDir() string { return filepath.Join(s.Home, "sessions") }
 func (s Service) CodexConfig() string { return filepath.Join(s.UserHome, ".codex", "config.toml") }
