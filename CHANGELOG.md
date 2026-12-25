@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Le menu de la barre des menus est redessiné : ce qui a été masqué en pastilles, les quotas en anneaux, le trafic heure par heure, sur le verre de macOS.
+- Les textes sont plus grands et plus contrastés, et le menu défile quand il dépasse l'écran.
+
 ## 0.9.0
 
 - Chaque compte Claude a son propre journal, `usage/<compte>.db`. L'ancien `usage.db` est réparti au premier démarrage, pendant que la passerelle sert, puis gardé sous `usage-single.db`.

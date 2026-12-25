@@ -12,7 +12,7 @@ built=${1:-}
 if [ -z "$built" ]; then
 	built="$here/../dist/Passerelle Solyzon.app"
 	mkdir -p "$built/Contents/MacOS"
-	swiftc -O -parse-as-library -target "$(uname -m)-apple-macos14" "$here/GatewayBar.swift" -o "$built/Contents/MacOS/GatewayBar"
+	swiftc -O -parse-as-library -target "$(uname -m)-apple-macos14" "$here"/*.swift -o "$built/Contents/MacOS/GatewayBar"
 	cat > "$built/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
