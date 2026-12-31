@@ -12,7 +12,7 @@
 ## Why
 
 A coding agent reads your `.env`, your database dumps and your logs, and all of it goes to the
-model provider. privacy-gateway sits on `127.0.0.1:8787` between the agent and the API. Every
+model provider. privacy-gateway sits on `127.0.0.1` between the agent and the API. Every
 secret or personal value in the request becomes a stable placeholder, and the streamed answer
 gets the real value back, including inside the commands the agent runs.
 
@@ -62,8 +62,8 @@ make install
 
 - copies the binary to `~/.solyzon/privacy-gateway/bin/`;
 - registers a `launchd` agent on macOS or a `systemd --user` unit on Linux;
-- waits for `/healthz`;
-- only then sets `ANTHROPIC_BASE_URL=http://127.0.0.1:8787` in `~/.claude/settings.json`, and
+- waits for the gateway to prove it is yours;
+- only then sets `ANTHROPIC_BASE_URL=http://127.0.0.1:8787/<secret>` (the next free port when another account holds 8787) in `~/.claude/settings.json`, and
   points `model_provider` of `~/.codex/config.toml` at the gateway when Codex is installed.
 
 Restart your open Claude Code sessions so they pick up the new setting.
@@ -75,6 +75,10 @@ privacy-gateway status    # one-line summary
 privacy-gateway audit     # exits 1 on any gap: service down, setting missing, canary leaking, agent talking to the API directly
 privacy-gateway stats     # today's requests, speed, errors, cost estimate and addresses, in JSON
 privacy-gateway uninstall # removes the setting first, then the service
+privacy-gateway uninstall --purge   # also deletes the key, tables, logs and state folder
+privacy-gateway update [--check]    # installs the latest signed release; --check exits 10 when one exists
+privacy-gateway update --auto=off   # stops the daily update
+privacy-gateway status --json       # state in one line
 ```
 
 On a Mac, `make menubar` builds and installs an app that shows these figures in the menu bar and
@@ -94,7 +98,7 @@ If the binary is gone, remove `ANTHROPIC_BASE_URL` from `env` in `~/.claude/sett
 
 ```bash
 make verify    # gofmt, go vet, go test
-make dev       # test gateway on 127.0.0.1:8788, without touching your settings
+make dev       # test gateway on 127.0.0.1:8788/<.dev/secret>, without touching your settings
 make live      # real run with Claude Code behind a recorder, uses a little Anthropic quota
 ```
 

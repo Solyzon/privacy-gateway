@@ -41,7 +41,15 @@ func (s Service) SettingsFiles() []string {
 func (s Service) wireAccounts() error {
 	var failures []error
 	for _, path := range s.SettingsFiles() {
-		if current, err := BaseURL(path); err == nil && current == s.URL() {
+		current, err := BaseURL(path)
+		if err == nil && s.KeepWiring && !s.ours(current) {
+			continue
+		}
+		if err := restrict(path); err != nil {
+			failures = append(failures, errors.New(s.short(path)+" : "+err.Error()))
+			continue
+		}
+		if err == nil && current == s.URL() {
 			continue
 		}
 		if err := SetBaseURL(path, s.URL()); err != nil {
@@ -93,7 +101,11 @@ func (s Service) Accounts() map[string]string {
 func (s Service) unwireAccounts() error {
 	var failures []error
 	for _, path := range s.SettingsFiles() {
-		if err := UnsetBaseURL(path, s.URL()); err != nil {
+		current, err := BaseURL(path)
+		if err == nil && s.ours(current) {
+			err = UnsetBaseURL(path, current)
+		}
+		if err != nil {
 			failures = append(failures, errors.New(s.short(path)+" : "+err.Error()))
 		}
 	}

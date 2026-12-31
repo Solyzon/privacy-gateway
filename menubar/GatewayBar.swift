@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 struct Hour: Decodable, Identifiable {
@@ -62,8 +63,31 @@ struct Stats: Decodable {
     }
 }
 
-let gatewayURL = "http://127.0.0.1:8787"
 let userHome = FileManager.default.homeDirectoryForCurrentUser
+
+func stateFile(_ name: String) -> String? {
+    let file = userHome.appendingPathComponent(".solyzon/privacy-gateway/" + name)
+    return (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+var gatewayPort: String { stateFile("port") ?? "8787" }
+var gatewayBase: String { "http://127.0.0.1:" + gatewayPort }
+var gatewayURL: String { stateFile("secret").map { gatewayBase + "/" + $0 } ?? gatewayBase }
+
+func provenVersion(_ session: URLSession) async -> String? {
+    struct Health: Decodable { let proof: String?, version: String? }
+    func ask(_ address: String) async -> Health? {
+        guard let url = URL(string: address), let (data, _) = try? await session.data(from: url) else { return nil }
+        return try? JSONDecoder().decode(Health.self, from: data)
+    }
+    guard let secret = stateFile("secret") else { return await ask(gatewayBase + "/healthz")?.version }
+    let challenge = UUID().uuidString
+    let message = Data("healthz\n\(gatewayPort)\n\(challenge)".utf8)
+    let expected = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: Data(secret.utf8)))
+        .map { String(format: "%02x", $0) }.joined()
+    guard await ask(gatewayBase + "/healthz?challenge=" + challenge)?.proof == expected else { return nil }
+    return await ask(gatewayURL + "/healthz")?.version
+}
 let gatewayBinary = userHome.appendingPathComponent(".solyzon/privacy-gateway/bin/privacy-gateway")
 
 @discardableResult
@@ -124,10 +148,8 @@ final class Monitor: ObservableObject {
     }
 
     private func checkHealth() async {
-        struct Health: Decodable { let version: String }
-        if let (data, _) = try? await session.data(from: URL(string: gatewayURL + "/healthz")!),
-           let health = try? JSONDecoder().decode(Health.self, from: data) {
-            version = health.version
+        if let running = await provenVersion(session) {
+            version = running
             misses = 0
             return
         }

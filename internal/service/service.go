@@ -25,23 +25,25 @@ type Service struct {
 	UserHome string
 	OS       string
 	Run      func(name string, args ...string) ([]byte, error)
+
+	KeepWiring bool
 }
 
 func Default() Service {
 	home, _ := os.UserHomeDir()
 	source, _ := os.Executable()
+	state := filepath.Join(home, ".solyzon", "privacy-gateway")
 	return Service{
 		Label:    Label,
-		Addr:     Addr,
+		Addr:     savedAddr(state, Addr),
 		Source:   source,
-		Home:     filepath.Join(home, ".solyzon", "privacy-gateway"),
+		Home:     state,
 		UserHome: home,
 		OS:       runtime.GOOS,
 		Run:      func(name string, args ...string) ([]byte, error) { return exec.Command(name, args...).CombinedOutput() },
 	}
 }
 
-func (s Service) URL() string         { return "http://" + s.Addr }
 func (s Service) Binary() string      { return filepath.Join(s.Home, "bin", "privacy-gateway") }
 func (s Service) Settings() string    { return filepath.Join(s.UserHome, ".claude", "settings.json") }
 func (s Service) StatusLog() string   { return filepath.Join(s.Home, "status.log") }
@@ -99,7 +101,7 @@ func (s Service) UnitFile() string {
 Description=privacy-gateway, masking proxy in front of the Anthropic API
 
 [Service]
-ExecStart=` + s.Binary() + ` serve
+ExecStart=` + s.Binary() + ` serve --addr ` + s.Addr + `
 Restart=always
 RestartSec=1
 TimeoutStopSec=600
@@ -109,8 +111,10 @@ WantedBy=default.target
 `
 }
 
-func Healthy(url string) bool {
-	client := http.Client{Timeout: 2 * time.Second}
+func Healthy(url string) bool { return HealthyWithin(url, 2*time.Second) }
+
+func HealthyWithin(url string, limit time.Duration) bool {
+	client := http.Client{Timeout: limit}
 	resp, err := client.Get(url + "/healthz")
 	if err != nil {
 		return false

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Solyzon/privacy-gateway/internal/access"
 )
 
 type Finding struct {
@@ -44,7 +46,7 @@ type Env struct {
 func Run(e Env) []Finding {
 	var out []Finding
 	add := func(check string, ok bool, format string, args ...any) {
-		out = append(out, Finding{Check: check, OK: ok, Detail: fmt.Sprintf(format, args...)})
+		out = append(out, Finding{Check: check, OK: ok, Detail: access.Redact(fmt.Sprintf(format, args...))})
 	}
 
 	running, state := e.Running()
@@ -128,6 +130,32 @@ var (
 	desktop = regexp.MustCompile(`^Claude( |$)`)
 	cli     = regexp.MustCompile(`^(?:claude|\d+\.\d+\.\d+)$`)
 )
+
+var states = []struct {
+	state  string
+	checks []string
+}{
+	{"stopped", []string{"service", "healthz"}},
+	{"bypassed", []string{"bypass"}},
+	{"misconfigured", []string{"settings", "shell", "codex", "key"}},
+}
+
+func State(findings []Finding) (state, detail string) {
+	failed := map[string]string{}
+	for _, f := range findings {
+		if !f.OK {
+			failed[f.Check] = f.Detail
+		}
+	}
+	for _, kind := range states {
+		for _, check := range kind.checks {
+			if detail, found := failed[check]; found {
+				return kind.state, check + " : " + detail
+			}
+		}
+	}
+	return "active", ""
+}
 
 func set(values []string) map[string]bool {
 	out := map[string]bool{}

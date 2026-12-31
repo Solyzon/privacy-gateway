@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- Chaque personne a sa passerelle : l'adresse porte un secret, et un port déjà pris par un autre compte est évité. L'ancienne adresse reste servie sept jours.
+- `privacy-gateway update` pose la dernière version publiée après vérification de sa signature, et le service le fait chaque jour ; `update --auto=off` le coupe.
+- `privacy-gateway status --json` donne l'état de la passerelle en une ligne.
+- `privacy-gateway uninstall --purge` efface la clé, les tables, les journaux, le binaire et le dossier d'état.
+
 ## 0.10.0
 
 - Le menu de la barre des menus est redessiné : ce qui a été masqué en pastilles, les quotas en anneaux, le trafic heure par heure, sur le verre de macOS.

@@ -14,10 +14,9 @@ import (
 	"time"
 )
 
-const (
-	startLimit = 30 * time.Second
-	drainLimit = 10*time.Minute + 30*time.Second
-)
+const drainLimit = 10*time.Minute + 30*time.Second
+
+var startLimit = 30 * time.Second
 
 func (s Service) source() string {
 	if real, err := filepath.EvalSymlinks(s.Source); err == nil {
@@ -109,7 +108,8 @@ func (s Service) tryBinary(binary string) error {
 	if err != nil {
 		return err
 	}
-	healthy := waitFor(startLimit, func() bool { return p.exited() || Healthy("http://"+addr) }) && !p.exited()
+	try := Service{Addr: addr, Home: home}
+	healthy := waitFor(startLimit, func() bool { return p.exited() || try.Proven(2*time.Second) }) && !p.exited()
 	p.stop()
 	<-p.done
 	if !healthy {
@@ -216,6 +216,11 @@ func (s Service) Install() error {
 		return err
 	}
 	source := s.source()
+	_, err := os.Stat(s.Binary())
+	installed := err == nil
+	if err := s.prepare(installed); err != nil {
+		return err
+	}
 	changed := source != s.Binary() && !sameFile(source, s.Binary())
 	loaded := s.loaded()
 	if changed {
@@ -226,6 +231,12 @@ func (s Service) Install() error {
 			return fmt.Errorf("copy binary: %w", err)
 		}
 	}
+	if s.Addr, err = s.choosePort(installed); err != nil {
+		return err
+	}
+	if err := s.savePort(); err != nil {
+		return err
+	}
 	redefined, err := s.writeDefinition()
 	if err != nil {
 		return err
@@ -233,22 +244,35 @@ func (s Service) Install() error {
 	switch {
 	case !loaded:
 		err = s.register()
-	case changed || redefined || !Healthy(s.URL()):
+	case changed || redefined || !s.Proven(2*time.Second):
 		err = s.replace()
 	}
 	if err != nil {
 		return err
 	}
-	if !waitFor(startLimit, func() bool { return Healthy(s.URL()) }) {
-		return errors.New("the gateway does not answer on " + s.URL() + ", Claude Code settings left unchanged")
+	if !waitFor(startLimit, func() bool { return s.Proven(2 * time.Second) }) {
+		return errors.New("the gateway does not answer on " + s.Base() + ", Claude Code settings left unchanged")
 	}
 	if err := s.wireAccounts(); err != nil {
 		return err
 	}
-	if s.CodexUsed() {
-		if err := SetCodex(s.CodexConfig(), CodexBaseURL(s.URL(), filepath.Join(s.UserHome, ".codex", "auth.json"))); err != nil {
-			return fmt.Errorf("Claude Code branché, Codex non : %w", err)
-		}
+	if err := s.wireCodex(); err != nil {
+		return fmt.Errorf("Claude Code branché, Codex non : %w", err)
 	}
 	return nil
+}
+
+func (s Service) wireCodex() error {
+	if !s.CodexUsed() {
+		return nil
+	}
+	if s.KeepWiring {
+		if provider, _, err := CodexState(s.CodexConfig()); err != nil || provider != CodexProvider {
+			return err
+		}
+	}
+	if err := restrict(s.CodexConfig()); err != nil {
+		return err
+	}
+	return SetCodex(s.CodexConfig(), CodexBaseURL(s.URL(), filepath.Join(s.UserHome, ".codex", "auth.json")))
 }

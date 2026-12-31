@@ -18,11 +18,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Solyzon/privacy-gateway/internal/access"
 	"github.com/Solyzon/privacy-gateway/internal/body"
 	"github.com/Solyzon/privacy-gateway/internal/mask"
 	"github.com/Solyzon/privacy-gateway/internal/stream"
@@ -43,6 +45,7 @@ type Config struct {
 	Home     string
 	Version  string
 	PerUser  bool
+	Protect  bool
 }
 
 const (
@@ -91,6 +94,10 @@ type Gateway struct {
 	sessions *sessions
 	tables   *tables
 	canary   string
+
+	secret      string
+	legacyUntil time.Time
+	caller      func(*http.Request) bool
 }
 
 func LoadKey(home string) ([]byte, error) {
@@ -188,7 +195,7 @@ func New(cfg Config) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gateway{
+	g := &Gateway{
 		cfg:      cfg,
 		masker:   mask.New(key),
 		client:   &http.Client{Transport: transport},
@@ -198,7 +205,17 @@ func New(cfg Config) (*Gateway, error) {
 		sessions: newSessions(filepath.Join(cfg.Home, "sessions")),
 		tables:   tbl,
 		canary:   hex.EncodeToString(canary),
-	}, nil
+	}
+	if cfg.Protect {
+		if g.secret, err = access.Ensure(cfg.Home); err != nil {
+			return nil, err
+		}
+		g.legacyUntil = access.LegacyUntil(cfg.Home)
+		if runtime.GOOS == "linux" {
+			g.caller = sameUser
+		}
+	}
+	return g, nil
 }
 
 func apiError(w http.ResponseWriter, status int, kind, message string) {
@@ -218,13 +235,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusForbidden, "permission_error", "only local tools may use this address, nothing was sent")
 		return
 	}
+	r, withSecret, ok := g.admit(r)
+	if !ok {
+		apiError(w, http.StatusForbidden, "permission_error", "this address is not the one set up for this user, nothing was sent")
+		return
+	}
 	if r.URL.Path == "/healthz" {
-		if !g.healthy() {
-			http.Error(w, `{"status":"canary leaked"}`, http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"status":"ok","version":%q}`, g.cfg.Version)
+		g.health(w, r, withSecret)
 		return
 	}
 	started := time.Now()
@@ -269,6 +286,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		tbl := g.masker.NewTable()
 		tbl.Import(g.tables.Load(held))
+		if g.secret != "" {
+			tbl.Import([]mask.Record{{Kind: mask.Secret, Value: g.secret}})
+		}
 		out, err := body.MaskWith(raw, tbl)
 		entry.MaskMs = float64(time.Since(t).Microseconds()) / 1000
 		if err != nil {

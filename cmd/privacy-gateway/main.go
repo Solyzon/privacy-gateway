@@ -16,14 +16,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Solyzon/privacy-gateway/internal/access"
 	"github.com/Solyzon/privacy-gateway/internal/audit"
 	"github.com/Solyzon/privacy-gateway/internal/gateway"
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.10.0"
+var version = "0.11.0"
 
-const usage = `privacy-gateway serve | install | uninstall | status | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
+const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -36,22 +37,25 @@ func main() {
 	case "serve":
 		err = serve(svc, os.Args[2:])
 	case "install":
+		svc.KeepWiring = len(os.Args) > 2 && os.Args[2] == "--keep-wiring"
 		err = svc.Install()
 		if err == nil {
-			fmt.Println("installé, Claude Code passe par " + svc.URL())
+			svc = service.Default()
+			fmt.Println("installé sur " + svc.Base())
 			if provider, base, _ := service.CodexState(svc.CodexConfig()); provider == service.CodexProvider {
-				fmt.Println("Codex passe par " + base)
+				fmt.Println("Codex passe par " + access.Redact(base))
 			}
 		}
 	case "uninstall":
-		err = svc.Uninstall()
-		if err == nil {
-			fmt.Println("désinstallé, Claude Code et Codex parlent de nouveau directement à leur fournisseur")
-		}
+		os.Exit(uninstall(svc, os.Args[2:]))
+	case "update":
+		os.Exit(update(svc, os.Args[2:]))
 	case "status":
-		running, state := svc.Running()
-		url, _ := service.BaseURL(svc.Settings())
-		fmt.Printf("service   %s\nhealthz   %v\nréglage   ANTHROPIC_BASE_URL=%s\n", state, running && service.Healthy(svc.URL()), url)
+		if len(os.Args) > 2 && os.Args[2] == "--json" {
+			err = statusJSON(svc)
+			break
+		}
+		statusText(svc)
 	case "audit":
 		os.Exit(runAudit(svc, os.Args[2:]))
 	case "stats":
@@ -74,13 +78,13 @@ func main() {
 
 func serve(svc service.Service, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", service.Addr, "listen address")
+	addr := fs.String("addr", svc.Addr, "listen address")
 	upstream := fs.String("upstream", "https://api.anthropic.com", "Anthropic API")
 	home := fs.String("home", svc.Home, "state folder")
 	fd := fs.Int("listen-fd", 0, "listening socket inherited from the caller, instead of --addr")
 	perUser := fs.Bool("per-user", false, "keep the masked values of each Unix user apart (Linux)")
 	fs.Parse(args)
-	g, err := gateway.New(gateway.Config{Upstream: *upstream, Home: *home, Version: version, PerUser: *perUser})
+	g, err := gateway.New(gateway.Config{Upstream: *upstream, Home: *home, Version: version, PerUser: *perUser, Protect: !*perUser})
 	if err != nil {
 		return err
 	}
@@ -98,8 +102,9 @@ func serve(svc service.Service, args []string) error {
 		return err
 	}
 	go g.Maintain(ctx, 24*time.Hour)
-	if *home == svc.Home && *addr == service.Addr {
+	if *home == svc.Home && *addr == svc.Addr {
 		go dailyAudit(ctx, svc)
+		go dailyUpdate(ctx, svc)
 	}
 	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, 10*time.Minute)
 }
@@ -155,9 +160,14 @@ func journal(svc service.Service, args []string) error {
 	return errors.New("journal accounts | summary | export | import")
 }
 
-func auditFindings(svc service.Service) []audit.Finding {
+func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Duration) []audit.Finding {
 	lsof := func(args ...string) (string, error) {
-		out, err := exec.Command("lsof", args...).Output()
+		command := exec.CommandContext(ctx, "lsof", args...)
+		command.WaitDelay = 100 * time.Millisecond
+		out, err := command.Output()
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		if err != nil && len(out) == 0 {
 			if _, look := exec.LookPath("lsof"); look != nil {
 				return "", look
@@ -165,7 +175,7 @@ func auditFindings(svc service.Service) []audit.Finding {
 		}
 		return string(out), nil
 	}
-	_, port, _ := net.SplitHostPort(service.Addr)
+	_, port, _ := net.SplitHostPort(svc.Addr)
 	pidOut, _ := lsof("-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-t")
 	damaged, _ := filepath.Glob(filepath.Join(svc.Home, "key"+gateway.DamagedKey+"*"))
 	last, closeDB, err := gateway.LastRequests(svc.Home)
@@ -178,16 +188,16 @@ func auditFindings(svc service.Service) []audit.Finding {
 		Unwired:    svc.Unwired,
 		ProcessURL: os.Getenv(service.BaseURLKey),
 		Running:    svc.Running,
-		Healthy:    func() bool { return service.Healthy(svc.URL()) },
+		Healthy:    func() bool { return svc.Alive(healthLimit) },
 		Connections: func() ([]audit.Conn, error) {
 			out, err := lsof("-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn")
 			return audit.ParseLsof(out), err
 		},
-		AnthropicIPs: func() ([]string, error) { return net.LookupHost("api.anthropic.com") },
+		AnthropicIPs: func() ([]string, error) { return net.DefaultResolver.LookupHost(ctx, "api.anthropic.com") },
 		OpenAIIPs: func() ([]string, error) {
 			var all []string
 			for _, host := range []string{"api.openai.com", "chatgpt.com"} {
-				ips, err := net.LookupHost(host)
+				ips, err := net.DefaultResolver.LookupHost(ctx, host)
 				if err != nil {
 					return nil, err
 				}
@@ -231,7 +241,7 @@ func dailyAudit(ctx context.Context, svc service.Service) {
 		if time.Since(last.Time) < 24*time.Hour {
 			continue
 		}
-		record := auditRecord{Time: time.Now(), Findings: auditFindings(svc)}
+		record := auditRecord{Time: time.Now(), Findings: auditFindings(ctx, svc, 2*time.Second)}
 		raw, _ := json.MarshalIndent(record, "", "  ")
 		if err := os.WriteFile(svc.AuditFile(), raw, 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, "audit :", err)
@@ -262,7 +272,7 @@ func notify(system, message string) {
 
 func runAudit(svc service.Service, args []string) int {
 	asJSON := len(args) > 0 && args[0] == "--json"
-	findings := auditFindings(svc)
+	findings := auditFindings(context.Background(), svc, 2*time.Second)
 	failed := 0
 	for _, f := range findings {
 		if !f.OK {

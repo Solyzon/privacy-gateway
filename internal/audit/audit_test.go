@@ -148,3 +148,33 @@ func TestRoutedSessionKeepsItsDirectLink(t *testing.T) {
 		}
 	}
 }
+
+func TestNoFindingShowsTheSecret(t *testing.T) {
+	secret := strings.Repeat("ab", 32)
+	e := healthy(t)
+	e.WantURL = "http://127.0.0.1:8787/" + secret
+	e.ProcessURL = "http://127.0.0.1:9/" + secret
+	e.Unwired = func() []string { return []string{"ANTHROPIC_BASE_URL vaut \"" + e.ProcessURL + "\""} }
+	for _, f := range Run(e) {
+		if strings.Contains(f.Detail, secret) {
+			t.Error(f.Check, f.Detail)
+		}
+	}
+}
+
+func TestStateFollowsTheWorstFinding(t *testing.T) {
+	for want, failed := range map[string][]string{
+		"active":        {"errors"},
+		"stopped":       {"settings", "healthz", "bypass"},
+		"bypassed":      {"settings", "bypass"},
+		"misconfigured": {"codex"},
+	} {
+		var findings []Finding
+		for _, check := range failed {
+			findings = append(findings, Finding{Check: check})
+		}
+		if got, _ := State(findings); got != want {
+			t.Errorf("%v: got %s, want %s", failed, got, want)
+		}
+	}
+}
