@@ -8,6 +8,10 @@
 - `privacy-gateway bypass` passe une session en clair pour 15 minutes, 1 heure ou jusqu'à sa fin, après confirmation dans la barre des menus. Mots de passe et clés restent masqués, et la statusline le signale.
 - `privacy-gateway hide` masque toujours une valeur choisie, même dans une phrase.
 
+## 0.12.3
+
+- Sur Mac, la passerelle et son icône de la barre des menus sont signées par un certificat Apple Developer ID et vérifiées par Apple : macOS les ouvre sans avertissement.
+
 ## 0.12.2
 
 - Une application qui se connecte sans passer par le proxy est signalée en une phrase, avec son nom seulement. Le détail reste dans `privacy-gateway audit`.
