@@ -8,14 +8,16 @@ import (
 )
 
 var (
-	nameColumn     = regexp.MustCompile(`^(?:(?:first|last|given|family|middle|maiden|birth|full|contact|customer|holder|cardholder|account_holder|recipient|billing|shipping|patient|employee|guest)_?name|surname|forename|pr[ée]n+o[mn]|nom_complet|nom_de_famille|nom_famille|nom_naissance|nom_usage)$`)
+	nameColumn     = regexp.MustCompile(`^(?:(?:first|last|given|family|middle|maiden|birth|full|contact|customer|holder|cardholder|account_holder|recipient|billing|shipping|patient|employee|guest)_?name|surname|forename|pr[ée]n+o[mn]|nom_complet|nom_de_famille|nom_famille|nom(?:_de)?_naissance|nom(?:_d)?_usage|noms?_(?:et_)?pr[ée]noms?|pr[ée]noms?_(?:et_)?noms?|pr[ée]noms)$`)
 	relatedName    = regexp.MustCompile(`^(?:name|nom|display_?name)$`)
+	roleColumn     = regexp.MustCompile(`^(?:participant|responsable|titulaire|salari[ée]|[ée]l[èe]ve|[ée]tudiant|patient|adh[ée]rent|b[ée]n[ée]ficiaire|locataire|pr[ée]sident|tr[ée]sorier|secr[ée]taire|r[ée]f[ée]rent|interlocuteur)e?(?:_(?:du|de|de_la|de_l)_\p{L}+)?$`)
 	addressColumn  = regexp.MustCompile(`^(?:(?:street|billing|shipping|postal|home|delivery|invoice|mailing|residential)_?address(?:_?line)?_?[12]?|address(?:_?line)?_?[12]?|street(?:_?(?:address|line))?_?[12]?|adresse(?:_?(?:postale|ligne))?_?[12]?|rue)$`)
 	contactColumn  = regexp.MustCompile(`(?:^|_)(?:e_?mail|mail|courriel|phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:address|number|pro|perso|personnel|personal|work|fixe|[12]))?$`)
 	phoneColumn    = regexp.MustCompile(`^(?:(?:n°|no|num|numero|numéro)_(?:de_)?)?(?:[a-z]+_)?(?:phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:number|pro|perso|personnel|personal|work|fixe|mobile|portable|` + personRole + `|[12]))?$`)
 	phoneValue     = regexp.MustCompile(`^\+?[\d(][\d .\-/()\x{a0}\x{202f}]{6,22}$`)
 	dateValue      = regexp.MustCompile(`^(?:\d+\.\d+$|\d{4}[\-/. ]\d{1,2}[\-/. ]\d{1,2}|\d{1,2}[\-/. ]\d{1,2}[\-/. ]\d{4})`)
 	firstColumn    = regexp.MustCompile(`^(?:first_?name|given_?name|pr[ée]n+o[mn]|forename)$`)
+	firstWord      = regexp.MustCompile(`(?i)(?:first|last|given|family|middle|maiden|birth|full) $`)
 	keyGap         = regexp.MustCompile(`[^\p{L}\p{N}°]+`)
 	camelBoundary  = regexp.MustCompile(`([\p{Ll}0-9])(\p{Lu})`)
 	readPrefix     = regexp.MustCompile(`^ *\d+(?:\t|→)`)
@@ -23,8 +25,8 @@ var (
 	identifierCell = regexp.MustCompile(`^\x{feff}?["'` + "`" + `]?[\p{L}_][\p{L}\p{N}_\-°'’]*(?: [\p{L}\p{N}_\-'’()]+){0,4}["'` + "`" + `]?$`)
 	copyHeader     = regexp.MustCompile(`^COPY\s+[\w."]+\s*\(([^)]*)\)\s+FROM\s+stdin;\s*$`)
 	insertHeader   = regexp.MustCompile("(?is)^INSERT\\s+INTO\\s+[\\w.\"`]+\\s*\\(([^)]*)\\)\\s*VALUES\\s*")
-	fieldKey       = regexp.MustCompile("(?i)(?:^|[^\\p{L}0-9_\\-])([\"'`]?)((?:\\p{L}[\\p{L}0-9_\\-]*?)?(?:name|nom|address|adresse|street|rue|phone|t[ée]l[ée]phone|tel|mobile|portable|fax)(?:[_\\-]?(?:line|ligne|number)?[_\\-]?[12]?)?(?:[ _\\-](?:du |de la |de l['’])?" + personRole + ")?)([\"'`]?)[ \\t]*(:|=>|=|\\|)[ \\t]*")
-	kvLine         = regexp.MustCompile("^[ \\t]*(?:- )?[\"'`]?[\\p{L}_][\\p{L}0-9_\\-]*[\"'`]?[ \\t]*[:=|]")
+	fieldKey       = regexp.MustCompile("(?i)(?:^|[^\\p{L}0-9_\\-])([\"'`]?)((?:(?:first|last|given|family|middle|maiden|birth|full) |\\p{L}[\\p{L}0-9_\\-]*?)?(?:name|nom(?: de famille| de naissance| d['’]usage| complet)?|address|adresse|street|rue|phone|t[ée]l[ée]phone|tel|mobile|portable|fax)(?:[_\\-]?(?:line|ligne|number)?[_\\-]?[12]?)?(?:[ _\\-](?:du |de la |de l['’])?" + personRole + ")?)([\"'`]?)[ \\t]*(:|=>|=|\\|)[ \\t]*")
+	kvLine         = regexp.MustCompile("^[ \\t]*(?:- )?(?:[\"'`]?[\\p{L}_][\\p{L}0-9_\\-]*[\"'`]?[ \\t]*[:=|]|[\"'`]?[\\p{L}_][\\p{L}0-9_\\-.°/'’()]*(?: [\\p{L}0-9_\\-.°/'’()?]+){1,6}[\"'`]?[ \\t]*[:|])")
 )
 
 var notPersonal = map[string]bool{
@@ -61,7 +63,7 @@ func columnKind(column string, related bool) Kind {
 		return Address
 	case phoneColumn.MatchString(k):
 		return Phone
-	case related && relatedName.MatchString(k):
+	case related && (relatedName.MatchString(k) || roleColumn.MatchString(k)):
 		return Name
 	}
 	return ""
@@ -85,6 +87,9 @@ func columnWord(v string) bool {
 
 func personalValue(kind Kind, v string, strict bool) bool {
 	if kind == Phone {
+		if a, b, two := strings.Cut(v, " / "); two {
+			return personalValue(Phone, strings.TrimSpace(a), strict) && personalValue(Phone, strings.TrimSpace(b), strict)
+		}
 		d := len(digitsOnly(v))
 		return d >= 8 && d <= 15 && phoneValue.MatchString(v) && !dateValue.MatchString(v) && !examplePhone(v)
 	}
@@ -232,12 +237,21 @@ func lineAt(text string, pos int) span {
 	return span{start, pos + end}
 }
 
+// separatorColumn situe le séparateur d'une ligne « champ : valeur » : MySQL et SQLite alignent leurs champs à droite, sur lui.
+func separatorColumn(line string) int {
+	i := strings.IndexAny(line, ":=|")
+	if i < 0 {
+		return -1
+	}
+	return utf8.RuneCountInString(line[:i])
+}
+
 func enclosingRecord(text string, pos int) span {
 	cur := lineAt(text, pos)
-	indent := indentation(text[cur.start:cur.end])
+	indent, column := indentation(text[cur.start:cur.end]), separatorColumn(text[cur.start:cur.end])
 	same := func(l span) bool {
 		line := text[l.start:l.end]
-		return kvLine.MatchString(line) && indentation(line) == indent
+		return (indentation(line) == indent || separatorColumn(line) == column) && kvLine.MatchString(line)
 	}
 	first, last := cur, cur
 	for n := 0; n < 50 && first.start > 0; n++ {
@@ -338,6 +352,7 @@ func fieldMatches(text string, hs []span) [][]int {
 		for start > 0 && h.start-start < 80 && identByte(text[start-1]) {
 			start--
 		}
+		start -= len(firstWord.FindString(text[max(0, start-8):start]))
 		start = max(0, start-1)
 		end := min(len(text), h.end+120)
 		for _, m := range fieldKey.FindAllStringSubmatchIndex(text[start:end], -1) {
@@ -381,7 +396,7 @@ func fieldFindings(text string, hs []span) []Finding {
 			}
 			kind = Name
 		}
-		if personalValue(kind, text[v.start:v.end], true) {
+		if personalValue(kind, text[v.start:v.end], sep != "|" || columnKind(key, false) == "") {
 			out = append(out, Finding{Start: v.start, End: v.end, Kind: kind, Value: text[v.start:v.end]})
 		}
 	}
@@ -393,5 +408,23 @@ func personalFindings(text string) []Finding {
 	if len(hs) == 0 {
 		return nil
 	}
-	return append(tableFindings(text, hs), fieldFindings(text, hs)...)
+	return eachPhone(append(tableFindings(text, hs), fieldFindings(text, hs)...))
+}
+
+// eachPhone donne à chaque numéro d'une case « a / b » son propre repère, celui qu'il porte ailleurs.
+func eachPhone(found []Finding) []Finding {
+	for i := range found {
+		f := found[i]
+		first, second, two := strings.Cut(f.Value, " / ")
+		if f.Kind != Phone || !two {
+			continue
+		}
+		rest := f
+		rest.Value = strings.TrimSpace(second)
+		rest.Start = f.End - len(rest.Value)
+		found[i].Value = strings.TrimRight(first, " \t")
+		found[i].End = f.Start + len(found[i].Value)
+		found = append(found, rest)
+	}
+	return found
 }

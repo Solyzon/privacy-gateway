@@ -134,6 +134,9 @@ func TestKnownNamesAreHiddenOnlyWhenTheyFollowEachOther(t *testing.T) {
 	if got := table.Mask("Rose Petit a deux billets, Inès Marchand un seul"); strings.Contains(got, "Petit") || strings.Contains(got, "Marchand") {
 		t.Errorf("full name left in clear: %s", got)
 	}
+	if got := table.Mask("https://ui-avatars.com/api/?name=Rose%20Petit&size=256"); strings.Contains(got, "Petit") || !strings.Contains(got, "&size=256") {
+		t.Errorf("name left in an address: %s", got)
+	}
 	for _, text := range []string{"Le Petit Journal en Rose", "couleur Rose, titre Petit", "class Marchand(Base)", "RosePetit", "rose petit"} {
 		if got := table.Mask(text); got != text {
 			t.Errorf("%q masked: %q", text, got)

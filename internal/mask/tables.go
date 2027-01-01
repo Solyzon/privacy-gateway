@@ -100,7 +100,7 @@ func kinds(columns []string) ([]Kind, bool) {
 		out[i] = columnKind(c, reachable || located)
 		if out[i] == Name && !reachable && !located {
 			out[i] = ""
-		} else if out[i] == Name && !first && relatedName.MatchString(columnKey(c)) {
+		} else if k := columnKey(c); out[i] == Name && (!first && relatedName.MatchString(k) || roleColumn.MatchString(k)) {
 			out[i] = fullName
 		}
 		any = any || out[i] != ""
@@ -160,16 +160,20 @@ func pipeTable(text string, ls []span, i int) (int, []Finding) {
 }
 
 func headerCells(text string, cells []span) bool {
-	named := 0
+	named, empty := 0, 0
 	for _, c := range cells {
 		v := text[c.start:c.end]
+		if v == "" {
+			empty++
+			continue
+		}
 		if identifierCell.MatchString(v) {
 			named++
 		} else if !looseHeader.MatchString(v) {
 			return false
 		}
 	}
-	return named >= 2 && 2*named >= len(cells)
+	return named >= 2 && 2*named >= len(cells)-empty
 }
 
 func delimitedTable(text string, ls []span, i int) (int, []Finding) {
@@ -293,7 +297,7 @@ func gapCells(text string, l span) []span {
 	return cells
 }
 
-// alignedTable lit un tableau sans séparateur (pandas, column -t) : une case appartient à une colonne si elle commence ou finit exactement au même endroit que son titre.
+// alignedTable lit un tableau sans séparateur (pandas, column -t) : une case appartient à une colonne si elle commence ou finit au même endroit que son titre, à une espace près quand le titre en porte une à la fin.
 func alignedTable(text string, ls []span, i int) (int, []Finding) {
 	head := trimmed(text, ls[i])
 	wrapped := strings.HasSuffix(text[head.start:head.end], "\\")
@@ -330,6 +334,9 @@ func alignedTable(text string, ls []span, i int) (int, []Finding) {
 			j, ok := ends[at(row, c.end)]
 			if !ok {
 				j, ok = starts[at(row, c.start)]
+			}
+			if !ok {
+				j, ok = ends[at(row, c.end)-1]
 			}
 			if ok {
 				out = append(out, cellFindings(text, []span{c}, ks[j:j+1])...)

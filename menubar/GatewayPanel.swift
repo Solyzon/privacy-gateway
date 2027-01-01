@@ -203,7 +203,7 @@ struct Panel: View {
 
     private var hero: some View {
         let running = !monitor.stopped
-        let count = monitor.stats?.masked.reduce(0) { $0 + $1.count } ?? 0
+        let count = monitor.stats?.masked.filter { $0.kind != "image" && $0.kind != "PDF" }.reduce(0) { $0 + $1.count } ?? 0
         return HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Passerelle Solyzon \(monitor.version ?? "")").font(.subheadline).foregroundStyle(Theme.quiet)

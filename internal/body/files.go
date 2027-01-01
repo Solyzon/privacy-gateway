@@ -24,9 +24,10 @@ type Attachment struct {
 	Hash string
 }
 
-// FileReport compte les pièces lues et noircies, et liste celles qui partent sans avoir été lues.
+// FileReport compte les pièces lues et noircies, ces dernières aussi par type, et liste celles qui partent sans avoir été lues.
 type FileReport struct {
 	Read, Hidden int
+	Kinds        map[string]int
 	Unread       []Attachment
 }
 
@@ -75,6 +76,10 @@ func MaskFiles(b []byte, check func(File) Checked) ([]byte, FileReport) {
 			return c, false
 		}
 		report.Hidden++
+		if report.Kinds == nil {
+			report.Kinds = map[string]int{}
+		}
+		report.Kinds[f.Kind]++
 		tokens = append(tokens, c.Tokens...)
 		return c, true
 	}
