@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0
+
+- Un secret ne part plus vers n'importe quel site par WebFetch ou WebSearch : il garde son repère, sauf vers le site d'une adresse que l'utilisateur a collée avec ce secret dedans. Une page piégée ne peut plus le faire envoyer ailleurs par ces deux outils.
+- Le mot de passe écrit dans une adresse, avant le nom du site, est classé comme secret et non comme e-mail : un bypass ne le laisse plus passer.
+
 ## 0.18.0
 
 - Dans un papier administratif, le nom d'une personne est masqué : « Salarié : … », « Locataire : … », « Je soussigné(e) … », « …, né(e) le … », et le destinataire au-dessus de son adresse. Le prénom doit être connu, et une personne née avant 1910 reste lisible.

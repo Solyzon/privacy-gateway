@@ -13,6 +13,9 @@ import (
 // linkedMark est la fiche, sans valeur, qui retient dans la table qu'une session a des repères comparables.
 const linkedMark Kind = "LINKED"
 
+// siteRule marque dans cette fiche une session prévenue, par sa consigne, qu'un secret ne part pas vers n'importe quel site.
+const siteRule = "sites"
+
 const unaccented = "aàáâãäåāăą cçćč dďđ eèéêëēėęě gğ iìíîïīį lł nñńň oòóôõöøō rř sśšş tťţț uùúûüūůű yýÿ zźżž"
 
 var plainLetter = func() map[rune]rune {
@@ -84,7 +87,10 @@ func (m *Masker) linkedToken(kind Kind, value string) string {
 }
 
 // Link donne des repères comparables à une session neuve. Une session commencée sans eux garde les siens, sinon son historique ne se relirait plus.
-func (t *Table) Link(start time.Time) { t.linked, t.since = true, start.UnixMilli() }
+func (t *Table) Link(start time.Time) { t.linked, t.sites, t.since = true, true, start.UnixMilli() }
+
+// ToldOfSites dit que la consigne de la session parle des secrets gardés par WebFetch et WebSearch.
+func (t *Table) ToldOfSites() bool { return t.sites }
 
 // Since rend le début d'une session née avec des repères comparables, ou zéro.
 func (t *Table) Since() int64 { return t.since }

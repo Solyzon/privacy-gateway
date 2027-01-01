@@ -94,6 +94,7 @@ func messages(path string) bool { return path == "/v1/messages" || path == "/v1/
 type unmasker interface {
 	Event([]byte) []byte
 	Revealed() map[string]int
+	Withheld() map[string]int
 }
 
 type Gateway struct {
@@ -393,6 +394,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if tbl.Linked() {
 				note = body.LinkedNote
 			}
+			if tbl.ToldOfSites() {
+				note = body.SitesNote
+			}
 			if noted, err := body.AddSystemNote(out, note); err == nil {
 				out = noted
 			}
@@ -467,7 +471,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			u = stream.NewResponses(table)
 		}
 		usage.ResponseBytes = relayEvents(w, src, u, usage.observeEvent)
-		entry.Revealed = u.Revealed()
+		entry.Revealed, entry.Withheld = u.Revealed(), u.Withheld()
 	case table != nil && strings.HasPrefix(contentType, "application/json"):
 		raw, err := io.ReadAll(src)
 		if err != nil {
@@ -519,6 +523,7 @@ type logEntry struct {
 	FilesMs  float64        `json:"files_ms,omitempty"`
 	Files    map[string]int `json:"files,omitempty"`
 	Revealed map[string]int `json:"revealed,omitempty"`
+	Withheld map[string]int `json:"withheld,omitempty"`
 	Shape    []string       `json:"shape,omitempty"`
 }
 

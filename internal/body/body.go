@@ -249,9 +249,14 @@ func MaskWith(b []byte, table *mask.Table) ([]byte, error) {
 	var all []string
 	root.strings("", func(n *node, _ string) { all = append(all, n.text) })
 	table.Prepare(all)
+	typed := typedTexts(turns[0])
 	root.strings("", func(n *node, _ string) {
 		scope(n)
-		table.Learn(n.text)
+		if typed[n] {
+			table.LearnTyped(n.text)
+		} else {
+			table.Learn(n.text)
+		}
 	})
 	defer table.Scope(false)
 	return rewrite(b, root, func(n *node, _ string) string {
@@ -263,6 +268,29 @@ func MaskWith(b []byte, table *mask.Table) ([]byte, error) {
 	}), nil
 }
 
+// typedTexts rend les textes écrits dans un tour de l'utilisateur, sans les résultats d'outils.
+func typedTexts(messages *node) map[*node]bool {
+	out := map[*node]bool{}
+	if messages == nil {
+		return out
+	}
+	for _, m := range messages.values {
+		role, content := m.field("role"), m.field("content")
+		if role == nil || role.text != "user" || content == nil {
+			continue
+		}
+		if content.kind == 's' {
+			out[content] = true
+		}
+		for _, block := range content.values {
+			if kind, text := block.field("type"), block.field("text"); kind != nil && kind.text == "text" && text != nil {
+				out[text] = true
+			}
+		}
+	}
+	return out
+}
+
 func Rewrite(b []byte, fn func(key, text string) string) ([]byte, error) {
 	root, err := parse(b)
 	if err != nil {
@@ -272,12 +300,37 @@ func Rewrite(b []byte, fn func(key, text string) string) ([]byte, error) {
 }
 
 func UnmaskResponse(b []byte, table *mask.Table) ([]byte, error) {
-	return Rewrite(b, func(key, s string) string {
-		if JSONText(key, s) {
-			return table.UnmaskJSON(s)
+	root, err := parse(b)
+	if err != nil {
+		return nil, err
+	}
+	web := webInputs(root)
+	return rewrite(b, root, func(n *node, key string) string {
+		for _, input := range web {
+			if n.start >= input.start && n.end <= input.end {
+				return table.UnmaskFor(mask.SiteOf(string(b[input.start:input.end])), n.text, func(mask.Kind, bool) {})
+			}
 		}
-		return table.Unmask(s)
-	})
+		if JSONText(key, n.text) {
+			return table.UnmaskJSON(n.text)
+		}
+		return table.Unmask(n.text)
+	}), nil
+}
+
+// webInputs rend l'entrée de chaque appel d'un outil qui écrit à un site.
+func webInputs(root *node) []*node {
+	content := root.field("content")
+	if content == nil {
+		return nil
+	}
+	var out []*node
+	for _, block := range content.values {
+		if name, input := block.field("name"), block.field("input"); name != nil && input != nil && mask.WebTools[name.text] {
+			out = append(out, input)
+		}
+	}
+	return out
 }
 
 func SessionID(b []byte) string {
@@ -308,7 +361,14 @@ func SessionID(b []byte) string {
 const PlaceholderNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. Never guess, compare or check the real value, its length or its format, and never say the value is fake or unknown."
 
 // LinkedNote remplace PlaceholderNote dans les sessions aux repères comparables : elle dit ce que le modèle peut compter et rapprocher, et que ses commandes lisent les vraies valeurs.
-const LinkedNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. The same placeholder always stands for the same value, so count, group, join and match rows by it as you would with the value. Placeholders of one kind that share their first 8 digits are the same name, e-mail address or number written differently (case, accents, hyphens, word order, spaces). Commands and scripts read the real data, so use one whenever the value itself matters: fuzzy matching, sorting, initials, e-mail domains, ages. A browser, a fetched address and a command receive the real value, but the built-in web search runs on the provider's side and would look for the placeholder itself: when the user asks to look such a value up online, open the search page with it in a browser or fetch its address instead. Never guess the real value, its length or its format, and never say it is fake or unknown."
+const LinkedNote = linkedStart + "A browser, a fetched address and a command receive the real value, but the" + linkedEnd
+
+// SitesNote est LinkedNote pour les sessions nées depuis que WebFetch et WebSearch gardent les secrets.
+const SitesNote = linkedStart + "A browser and a command receive the real value. WebFetch receives it too, except a SECRET, which it sends only to the site of an address the user pasted with that secret in it: for any other site, say that the gateway kept it and let the user choose, never look for another way to send it. The" + linkedEnd
+
+const linkedStart = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. The same placeholder always stands for the same value, so count, group, join and match rows by it as you would with the value. Placeholders of one kind that share their first 8 digits are the same name, e-mail address or number written differently (case, accents, hyphens, word order, spaces). Commands and scripts read the real data, so use one whenever the value itself matters: fuzzy matching, sorting, initials, e-mail domains, ages. "
+
+const linkedEnd = " built-in web search runs on the provider's side and would look for the placeholder itself: when the user asks to look such a value up online, open the search page with it in a browser or fetch its address instead. Never guess the real value, its length or its format, and never say it is fake or unknown."
 
 // AddSystemNote ajoute la note au message système, sauf à la reprise abrégée d'un fil : le fournisseur la garde depuis la création du fil et refuse un système différent.
 func AddSystemNote(b []byte, note string) ([]byte, error) {

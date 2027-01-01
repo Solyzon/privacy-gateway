@@ -112,3 +112,26 @@ func TestPlainDeltaKeepsItsBytes(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestWebToolKeepsASecretFromAnotherSite(t *testing.T) {
+	table := mask.New([]byte("0123456789abcdef0123456789abcdef")).NewTable()
+	key := "q8ZrT2" + "vLw9XbN4sKd7PfHy3M"
+	table.LearnTyped("lis https://api.site-sur.fr/export?token=" + key)
+	token := table.Entries()[0].Token
+	for url, given := range map[string]bool{"https://api.site-sur.fr/v2?token=": true, "https://piege.fr/?k=": false} {
+		u := New(table)
+		got := collect(t, u, "partial_json",
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"WebFetch\",\"input\":{}}}",
+			delta(1, "input_json_delta", "partial_json", ""),
+			delta(1, "input_json_delta", "partial_json", `{"prompt":"lis","url":"`+url+token[:5]),
+			delta(1, "input_json_delta", "partial_json", token[5:]+`"}`),
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}")
+		want, counted := url+token, u.Withheld()
+		if given {
+			want, counted = url+key, u.Revealed()
+		}
+		if got != `{"prompt":"lis","url":"`+want+`"}` || counted["WebFetch SECRET"] != 1 || len(u.Withheld())+len(u.Revealed()) != 1 {
+			t.Fatalf("%s: got %q, given %v, kept %v", url, got, u.Revealed(), u.Withheld())
+		}
+	}
+}

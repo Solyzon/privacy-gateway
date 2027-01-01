@@ -32,6 +32,7 @@ type Entry struct {
 	Kind  Kind
 	Name  string
 	Local bool
+	Site  string
 }
 
 type Masker struct {
@@ -95,9 +96,15 @@ func (m *Masker) scan(text string) []Finding {
 			spans = append(spans, f)
 		}
 	}
+	passwords := map[int]bool{}
+	for _, f := range spans {
+		if f.Kind == Secret && strings.HasPrefix(text[f.End:], "@") {
+			passwords[f.End] = true
+		}
+	}
 	spans = append(append(spans, personalFindings(text)...), contactFindings(text, lower)...)
 	return slices.DeleteFunc(spans, func(f Finding) bool {
-		return f.Kind == Name && exampleName(f.Value) || onlyPlaceholder.MatchString(f.Value) || examplePayment(f.Kind, f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
+		return f.Kind == Email && passwords[f.Start+strings.LastIndexByte(f.Value, '@')] || f.Kind == Name && exampleName(f.Value) || onlyPlaceholder.MatchString(f.Value) || examplePayment(f.Kind, f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
 	})
 }
 
@@ -138,11 +145,13 @@ type Record struct {
 	Value string `json:"v"`
 	Local bool   `json:"l,omitempty"`
 	Token string `json:"t,omitempty"`
+	Site  string `json:"u,omitempty"`
 }
 
 type Table struct {
 	m        *Masker
 	linked   bool
+	sites    bool
 	forward  map[string]string
 	backward map[string]string
 	entries  map[string]Entry
@@ -200,15 +209,21 @@ func (t *Table) Import(records []Record) {
 	for _, r := range records {
 		if r.Kind == linkedMark {
 			t.since, _ = strconv.ParseInt(r.Name, 10, 64)
+			t.sites = r.Token == siteRule
 			continue
 		}
 		if _, ok := t.forward[r.Value]; ok {
 			continue
 		}
-		if r.Token != "" {
-			t.keep(r.Token, r.Kind, r.Value, r.Name, r.Local)
-		} else {
-			t.store(r.Kind, r.Value, r.Name, r.Local)
+		tok := r.Token
+		if tok == "" {
+			tok = t.tokenFor(r.Kind, r.Value)
+		}
+		t.keep(tok, r.Kind, r.Value, r.Name, r.Local)
+		if r.Site != "" {
+			e := t.entries[tok]
+			e.Site = r.Site
+			t.entries[tok] = e
 		}
 	}
 }
@@ -217,14 +232,18 @@ func (t *Table) Records() []Record {
 	out := make([]Record, 0, len(t.values))
 	for tok, v := range t.values {
 		e := t.entries[tok]
-		r := Record{Kind: e.Kind, Name: e.Name, Value: v, Local: e.Local}
+		r := Record{Kind: e.Kind, Name: e.Name, Value: v, Local: e.Local, Site: e.Site}
 		if t.linked {
 			r.Token = tok
 		}
 		out = append(out, r)
 	}
 	if t.linked {
-		out = append(out, Record{Kind: linkedMark, Name: strconv.FormatInt(t.since, 10)})
+		mark := Record{Kind: linkedMark, Name: strconv.FormatInt(t.since, 10)}
+		if t.sites {
+			mark.Token = siteRule
+		}
+		out = append(out, mark)
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Value < out[b].Value })
 	return out
@@ -373,24 +392,28 @@ func (t *Table) Use(r Record) { t.add(r.Kind, r.Value, r.Name) }
 // Token donne le repère d'une valeur sans l'inscrire dans la table.
 func (t *Table) Token(r Record) string { return t.tokenFor(r.Kind, r.Value) }
 
-func (t *Table) unmask(text string, encode func(string) string) string {
+func plainText(v string) string { return v }
+
+func anyValue(Entry) bool { return true }
+
+func (t *Table) unmask(text string, encode func(string) string, allow func(Entry) bool) string {
 	if !strings.Contains(text, "SZ_") {
 		return text
 	}
 	return Placeholder.ReplaceAllStringFunc(text, func(tok string) string {
-		if v, ok := t.backward[tok]; ok {
-			return encode(t.Unmask(v))
+		if v, ok := t.backward[tok]; ok && allow(t.entries[tok]) {
+			return encode(t.unmask(v, plainText, allow))
 		}
 		return tok
 	})
 }
 
 func (t *Table) Unmask(text string) string {
-	return t.unmask(text, func(v string) string { return v })
+	return t.unmask(text, plainText, anyValue)
 }
 
 func (t *Table) UnmaskJSON(text string) string {
-	return t.unmask(text, jsonEscaped)
+	return t.unmask(text, jsonEscaped, anyValue)
 }
 
 func (t *Table) Entries() []Entry {

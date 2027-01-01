@@ -19,6 +19,7 @@ type held struct {
 type Reveals struct {
 	table *mask.Table
 	count map[string]int
+	kept  map[string]int
 }
 
 func (r *Reveals) note(tool, text string) {
@@ -31,6 +32,22 @@ func (r *Reveals) note(tool, text string) {
 }
 
 func (r *Reveals) Revealed() map[string]int { return r.count }
+
+// Withheld compte les secrets restés sous leur repère dans l'entrée d'un outil qui écrit à un site.
+func (r *Reveals) Withheld() map[string]int { return r.kept }
+
+func (r *Reveals) unmaskFor(tool, input string) string {
+	return r.table.UnmaskJSONFor(mask.SiteOf(input), input, func(kind mask.Kind, given bool) {
+		to := &r.count
+		if !given {
+			to = &r.kept
+		}
+		if *to == nil {
+			*to = map[string]int{}
+		}
+		(*to)[tool+" "+string(kind)]++
+	})
+}
 
 type Unmasker struct {
 	Reveals
@@ -57,8 +74,11 @@ type event struct {
 }
 
 func (u *Unmasker) unmask(index int, kind, s string) string {
-	if kind == "input_json_delta" {
-		u.note(u.tools[index], s)
+	if tool := u.tools[index]; kind == "input_json_delta" {
+		if mask.WebTools[tool] {
+			return u.unmaskFor(tool, s)
+		}
+		u.note(tool, s)
 		return u.table.UnmaskJSON(s)
 	}
 	return u.table.Unmask(s)
@@ -108,7 +128,9 @@ func (u *Unmasker) Event(ev []byte) []byte {
 		before := u.pending[e.Index]
 		s := before.text + value
 		cut := len(s)
-		if loc := partial.FindStringIndex(s); loc != nil {
+		if field == "partial_json" && mask.WebTools[u.tools[e.Index]] {
+			cut = 0
+		} else if loc := partial.FindStringIndex(s); loc != nil {
 			cut = loc[0]
 		}
 		out := u.unmask(e.Index, e.Delta.Type, s[:cut])
