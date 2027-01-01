@@ -24,7 +24,14 @@ var ordinary = func() map[string]bool {
 		grace hope faith will mark bill art chase miles grant frank rich max pat jack don joy just even ever many any else can mate line van
 		constant parfait fortune innocent romance roman romain harmony harmonie melody trinity victoire marine marina melodie clemence prudence esperance
 		phoenix robin java ada julia alexa cassandra mercedes celeste divine lovely precious destiny charity
-		key api token code mode menu page bank airport metropolitaine period director day time width height studio music musique test demo`) {
+		key api token code mode menu page bank airport metropolitaine period director day time width height studio music musique test demo
+		sans serif mono slab one display brush hand shadow shadows script variable condensed extra semi fallback upright regular bold italic thin kufi ink ace
+		siam siena ascension chelsea atlas alpha asta pau sony uri oscar boss miller sena
+		market street road island avenue boulevard center centre tower paragon cloud energy agent engine health film foundation development electronics
+		photography portfolio experience services service concept concert festival action animation jazz plage marque agency agence group groupe
+		accueil agenda contact partager archives retour presentation review reviews manager directeur directrice voyance tour dynasty
+		montagne train occitanie restaurants linux conseil conseils conseiller maison actualites demarches accessibilite ariane libre swash caps espace port lorient
+		minecraft primaire slim sonic springs rocks froid sports grand lyon nancy lagrange tremplin`) {
 		out[w] = true
 	}
 	return out
@@ -74,6 +81,9 @@ func afterInitials(v string) string {
 	return v
 }
 
+// fieldLabel sont les intitulés qui précèdent un nom sur une carte ou une fiche.
+var fieldLabel = map[string]bool{"nom": true, "noms": true, "prenom": true, "prenoms": true, "name": true, "names": true, "surname": true, "given": true}
+
 // FullName dit qu'une valeur est un prénom connu et un nom, sans mot qui se lirait comme un titre.
 func FullName(v string) bool {
 	words := strings.Fields(v)
@@ -81,11 +91,19 @@ func FullName(v string) bool {
 		return false
 	}
 	plain := false
-	for _, w := range words {
+	for i, w := range words {
 		if !particles[strings.ToLower(w)] && utf8.RuneCountInString(w) < 3 || strings.ContainsFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !strings.ContainsRune("-'’", r) }) {
 			return false
 		}
-		plain = plain || ordinary[sameForm(Name, w)]
+		if fieldLabel[sameForm(Name, w)] {
+			return false
+		}
+		if ordinary[sameForm(Name, w)] {
+			if i > 0 {
+				return false
+			}
+			plain = true
+		}
 	}
 	first, last := words[0], words[len(words)-1]
 	if capitals(first) == capitals(last) {

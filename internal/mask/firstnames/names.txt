@@ -2211,7 +2211,6 @@ felicienne
 felicite
 felipe
 felix
-feng
 ferdinand
 ferdinande
 ferhat
@@ -3714,7 +3713,6 @@ khalifa
 khalil
 khalis
 khalissa
-khanh
 khawla
 khedidja
 kheira
@@ -5138,7 +5136,6 @@ min-jun
 mina
 minato
 mindy
-ming
 mingze
 minh
 minik
@@ -5928,7 +5925,6 @@ qillaq
 quentin
 quiterie
 quitterie
-quynh
 rabah
 rabia
 rabina
@@ -6369,7 +6365,6 @@ sascha
 sasha
 saskia
 satine
-satoshi
 saturnin
 satya
 saul
@@ -7094,7 +7089,6 @@ toussaint
 toussainte
 toussine
 tracy
-trang
 travis
 trecy
 tressy
@@ -7106,7 +7100,6 @@ trinite
 trinity
 tristan
 trondur
-trung
 trystan
 tshepo
 tsubasa

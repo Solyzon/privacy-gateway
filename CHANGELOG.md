@@ -3,7 +3,8 @@
 ## 0.15.3
 
 - Dans une image large, un nom écrit dans une colonne est masqué même quand la colonne voisine est proche.
-- 145 prénoms étrangers courants de plus sont reconnus dans les images (Yuki, Wei, Kwame, Dmitri, Ananya).
+- 138 prénoms étrangers courants de plus sont reconnus dans les images (Yuki, Wei, Kwame, Dmitri, Ananya).
+- Une police, un lieu, une marque ou un menu (« Mona Sans », « Siam Center », « Ariane Accueil ») n'est plus pris pour un nom.
 
 ## 0.15.2
 
