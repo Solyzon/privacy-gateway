@@ -10,6 +10,13 @@ struct Failure: Decodable, Identifiable {
     let status: Int
     let error: String
     var id: String { at }
+
+    var recent: Bool {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions.insert(.withFractionalSeconds)
+        let date = parser.date(from: at) ?? ISO8601DateFormatter().date(from: at)
+        return date.map { $0.timeIntervalSinceNow > -900 } ?? false
+    }
 }
 
 struct Endpoint: Decodable, Identifiable {

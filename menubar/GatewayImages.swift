@@ -4,7 +4,6 @@ import SwiftUI
 private struct SentImage: Decodable {
     let at: Double
     let kind: String
-    let read: Bool
     let hidden: [String: Int]?
     let sent: Data
     let before: Data?
@@ -36,20 +35,20 @@ struct Shot: Identifiable {
     let time, state, detail: String
     let small: NSImage
     let sent: Picture
-    let before: Picture?
+    let before: Picture
 }
 
 func readShots(_ json: Data) -> [Shot]? {
     guard let images = try? JSONDecoder().decode([SentImage].self, from: json) else { return nil }
     return images.enumerated().compactMap { index, image in
-        guard let sent = Picture(image.sent) else { return nil }
+        guard let sent = Picture(image.sent), let before = image.before.flatMap(Picture.init) else { return nil }
         let time = Date(timeIntervalSince1970: image.at / 1000).formatted(.dateTime.hour().minute().locale(french))
         let hidden = (image.hidden ?? [:]).sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
         let count = hidden.reduce(0) { $0 + $1.value }
-        let state = count > 1 ? "\(count) passages masqués" : count == 1 ? "1 passage masqué" : image.read ? "Rien à masquer" : "Pas lue, en clair"
+        let state = count > 1 ? "\(count) passages masqués" : "1 passage masqué"
         let detail = hidden.map { "\($1) \($1 > 1 ? kinds[$0]?.many ?? $0 : kinds[$0]?.one ?? $0)" }.joined(separator: ", ")
-        return Shot(id: index, time: image.kind == "PDF" ? "\(time), PDF" : time, state: state, detail: detail.isEmpty ? state : detail,
-                    small: sent.page(0), sent: sent, before: image.before.flatMap(Picture.init))
+        return Shot(id: index, time: image.kind == "PDF" ? "\(time), PDF" : time, state: state, detail: detail,
+                    small: sent.page(0), sent: sent, before: before)
     }
 }
 
@@ -119,12 +118,7 @@ private struct ShotView: View {
     var body: some View {
         let sent = shot.sent.page(page)
         VStack(spacing: 12) {
-            if let before = shot.before {
-                Comparison(before: before.page(page), after: sent)
-            } else {
-                Image(nsImage: sent).resizable().scaledToFit().frame(maxWidth: sent.size.width, maxHeight: sent.size.height)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Image de \(shot.time)")
-            }
+            Comparison(before: shot.before.page(page), after: sent)
             HStack {
                 Text(shot.detail).lineLimit(2).textSelection(.enabled)
                 Spacer(minLength: 12)
@@ -137,7 +131,7 @@ private struct ShotView: View {
     }
 }
 
-/** Dernières images avant et après masquage, lues dans la mémoire de la passerelle.
+/** Dernières images masquées, avant et après, lues dans la mémoire de la passerelle.
     ImagesDesk (GatewayImages.swift) */
 struct ImagesView: View {
     @ObservedObject var gallery: Gallery
@@ -151,7 +145,7 @@ struct ImagesView: View {
                 ShotView(shot: shot).id(shot.id)
             }
         } else {
-            Text(gallery.problem.isEmpty ? "Aucune image envoyée" : gallery.problem)
+            Text(gallery.problem.isEmpty ? "Aucune image masquée" : gallery.problem)
                 .foregroundStyle(Theme.quiet).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
