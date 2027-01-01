@@ -48,18 +48,22 @@ var labelledRules = []rule{
 	{kind: Secret, digits: 4, hints: []string{"code pin", "pin code", "code secret", "code confidentiel", "code de v", "verification code", "one-time code", "otp"}, re: regexp.MustCompile("(?i)(?:^|[^\\p{L}_\\-])(?:code pin|pin code|code secret|code confidentiel|code de v[ée]rification|verification code|one-time code|otp)[\"'`*]*[ \\t\\x{a0}]*(?::|=|\\best\\b|\\bis\\b)[ \\t\\x{a0}]*[\"'`*]*(\\d{4,8})"), value: 1, bounded: true},
 	{kind: Secret, hints: []string{"sess", "sid", "jwt", "csrf", "xsrf", "remember", "token", "login"}, re: regexp.MustCompile(`(?i)(?:^|[\s;,&?"'` + "`" + `:])([a-z0-9_.\-]*` + sessionWord + `[a-z0-9_.\-]*)=([A-Za-z0-9%._\-+/]{20,}={0,2})`), value: 2, name: 1, valid: sessionValue},
 	{kind: Secret, hints: []string{"x-", "-token", "apikey", "authorization", "-secret"}, re: regexp.MustCompile("(?i)(?:^|[^a-z\\-])(x-[a-z\\-]*(?:key|token|secret|auth)[a-z\\-]*|private-token|job-token|deploy-token|apikey|cf-access-client-secret|authorization)[\"'`]?[ \\t]*[:=,][ \\t]*[\"'`]?(?:(?:token|apikey|key|digest)[ \\t]+)?([A-Za-z0-9_\\-.+/=]{12,})"), value: 2, name: 1, valid: dense},
+	{kind: Secret, hints: []string{"key"}, re: regexp.MustCompile("(?i)(?:^|[^a-z0-9_\\-])([a-z0-9_\\-]+key)[\"'`*)\\]]*[ \\t]*(?:=>|:=|:|=)[ \\t]*[\"'`]?((?:[A-Za-z0-9+/]{40,}|[A-Za-z0-9_\\-]{40,})={0,2})"), value: 2, name: 1, allow: keyMaterial},
 	{kind: Secret, hints: []string{"code=", "key=", "sig=", "signature=", "hmac=", "ticket=", "invite=", "auth=", "security-token="}, re: regexp.MustCompile(`(?i)[?&](?:code|key|sig|signature|hmac|ticket|invite|auth|x-(?:amz|goog)-(?:signature|security-token))=([A-Za-z0-9%_\-+/=.]{16,})`), value: 1, valid: dense},
 }
 
 var (
-	template     = regexp.MustCompile(`^\\*(?:\$\$?[{(]|\$[A-Z_][A-Z0-9_]*\}*$|\{|<|%\(|\[|\d+[^\w])|[\-_]\$[A-Za-z_]+$|^[\^~]?\d+(?:\.\d+){1,3}$`)
-	vaultPath    = regexp.MustCompile(`^(?:` + pathPart + `/){2,}` + pathPart + `$|^(?:` + pathPart + `/)+` + pathPart + `\.[a-z]{2,5}$`)
-	fieldName    = regexp.MustCompile(`^[a-z]+(?:_[a-z]+)*[,;]$`)
-	plainMember  = regexp.MustCompile(`^[a-z_]+(?:\.[A-Za-z_]+)+$`)
-	concatenated = regexp.MustCompile("['\"`][.+]|[.+]['\"`]")
-	algorithm    = regexp.MustCompile(`(?i)^(?:argon2\w*|sha-?\d+\w*|bcrypt\w*|scrypt\w*|pbkdf2\w*|md5|base64\w*|oauth2?|ed25519|[reh]s\d{3}|aes-?\d+\w*|utf-?8)$`)
-	uuid         = regexp.MustCompile(`(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
-	wordScale    = regexp.MustCompile(`^(?:\d{1,4}[\-_.])*[a-z]+(?:[\-_.:/][a-z]+)*[\-_.:/]?\d{0,4}$`)
+	template      = regexp.MustCompile(`^\\*(?:\$\$?[{(]|\$[A-Z_][A-Z0-9_]*\}*$|\{|<|%\(|\[|\d+[^\w])|[\-_]\$[A-Za-z_]+$|^[\^~]?\d+(?:\.\d+){1,3}$`)
+	vaultPath     = regexp.MustCompile(`^(?:` + pathPart + `/){2,}` + pathPart + `$|^(?:` + pathPart + `/)+` + pathPart + `\.[a-z]{2,5}$`)
+	fieldName     = regexp.MustCompile(`^[a-z]+(?:_[a-z]+)*[,;]$`)
+	plainMember   = regexp.MustCompile(`^[a-z_]+(?:\.[A-Za-z_]+)+$`)
+	concatenated  = regexp.MustCompile("['\"`][.+]|[.+]['\"`]")
+	algorithm     = regexp.MustCompile(`(?i)^(?:argon2\w*|sha-?\d+\w*|bcrypt\w*|scrypt\w*|pbkdf2\w*|md5|base64\w*|oauth2?|ed25519|[reh]s\d{3}|aes-?\d+\w*|utf-?8)$`)
+	upperAndLower = regexp.MustCompile(`[a-z].*[A-Z]|[A-Z].*[a-z]`)
+	longWord      = regexp.MustCompile(`[a-z]{8}`)
+	publicKey     = regexp.MustCompile(`(?i)pub|site|anon|host|peer|widget|cache|object|file|storage|sort|partition|idempotency|foreign|primary|lookup|download`)
+	uuid          = regexp.MustCompile(`(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
+	wordScale     = regexp.MustCompile(`^(?:\d{1,4}[\-_.])*[a-z]+(?:[\-_.:/][a-z]+)*[\-_.:/]?\d{0,4}$`)
 )
 
 // writtenValue écarte ce qui renvoie à un secret sans le porter : gabarit, chemin de coffre, membre d'objet, valeur déjà cachée.
@@ -87,6 +91,12 @@ func entropy(s string) float64 {
 
 func dense(v string) bool {
 	return hasDigit(v) && entropy(v) >= 3.3 && literalValue(v) && writtenValue(v)
+}
+
+// keyMaterial reconnaît une clé tirée au hasard derrière un libellé quelconque en « key », sauf une clé publique ou un identifiant.
+func keyMaterial(m []string) bool {
+	v := m[2]
+	return dense(v) && entropy(v) >= 4.5 && upperAndLower.MatchString(v) && !longWord.MatchString(v) && !strings.HasPrefix(v, "AAAA") && !publicKey.MatchString(m[1])
 }
 
 func sessionValue(v string) bool { return !uuid.MatchString(v) && dense(v) }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+
+- Une clé tirée au hasard est masquée derrière n'importe quel nom finissant par « key » (`FIELD_ENCRYPTION_LOCAL_KEY`, `ledger_key`…), et plus seulement derrière les noms courants. Une clé publique, de cache ou de fichier reste lisible.
+
 ## 0.17.1
 
 - Une image envoyée pendant que le lecteur se chargeait partait en clair pour toute la session : elle est relue dès que le lecteur est prêt.

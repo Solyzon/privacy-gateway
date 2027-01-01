@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -95,6 +96,33 @@ func TestFalsePositivesFoundInRealSessions(t *testing.T) {
 		"const token = await getToken();",
 		"secret: '…' puis password: '********'",
 		"sha256:" + strings.Repeat("0123456789abcdef", 4),
+	} {
+		if out, _ := maskOne(testMasker(), text); out != text {
+			t.Errorf("masked: %s -> %s", text, out)
+		}
+	}
+}
+
+func TestARandomKeyIsMaskedWhateverItsNameUnlessItIsPublic(t *testing.T) {
+	raw := sha256.Sum256([]byte("fake key for tests"))
+	key := base64.StdEncoding.EncodeToString(raw[:])
+	for _, text := range []string{
+		"  FIELD_LOCAL_KEY: " + key,
+		`"ledger_key": "` + key + `"`,
+		"const vaultKey = '" + base64.RawURLEncoding.EncodeToString(raw[:]) + "'",
+	} {
+		if out, table := maskOne(testMasker(), text); len(table.Entries()) != 1 || table.Unmask(out) != text {
+			t.Errorf("left in clear: %s", out)
+		}
+	}
+	for _, text := range []string{
+		"PublicKey = " + key,
+		"TURNSTILE_SITE_KEY: " + key,
+		"cache_key: " + key,
+		"host_key: " + key,
+		"object_key: exports/2026/Rapport-Financier-Annuel-Version-Definitive-12",
+		"sort_key: Spectacle2026SalleDesFetesDeLaMairieCentrale",
+		"monkey " + key,
 	} {
 		if out, _ := maskOne(testMasker(), text); out != text {
 			t.Errorf("masked: %s -> %s", text, out)
