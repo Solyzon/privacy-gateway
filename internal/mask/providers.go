@@ -131,16 +131,21 @@ func credentialsOf(m []string) bool {
 	return len(m[2]) > 2 && m[1] != m[2] && !concatenated.MatchString(m[2]) && writtenValue(m[2])
 }
 
-var sensitiveLabel = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:` + credentialWord + `|` + misspelled + `|mot de passe|mdp|clé (?:api|privée|secrète))["'\])]*$`)
+var sensitiveLabel = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:` + credentialWord + `|` + misspelled + `|` + foreignSecret + `|mot de passe|mdp|clé (?:api|privée|secrète))["'\])]*$`)
 
 func SensitiveLabel(label string) bool {
 	return sensitiveLabel.MatchString(camelCase.ReplaceAllString(label, "${1}_$2"))
 }
 
+// wordToken écarte un simple mot rangé sous « …token », comme un jeton de style : une clé n'est jamais un mot seul, un mot de passe peut l'être.
+func wordToken(label, v string) bool {
+	return strings.HasSuffix(strings.ToLower(label), "token") && plainWord.MatchString(v)
+}
+
 // Field masque la valeur entière d'un champ dont le nom dit que c'est un secret, même sans forme reconnaissable.
 func (t *Table) Field(label, value string) (string, bool) {
 	if len(value) < 6 || len(value) > 512 || strings.ContainsAny(value, " \n\t") || !SensitiveLabel(label) ||
-		onlyPlaceholder.MatchString(value) || !literalValue(value) || exampleSecret(value) {
+		onlyPlaceholder.MatchString(value) || wordToken(label, value) || !literalValue(value) || exampleSecret(value) {
 		return "", false
 	}
 	return t.add(Secret, value, ""), true

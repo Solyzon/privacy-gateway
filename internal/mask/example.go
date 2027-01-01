@@ -19,6 +19,8 @@ var exampleWords = wordSet(`
 	none nil null true false string str text required optional value valeur undefined unknown invalid valid wrong bad
 	postgres postgresql mysql mariadb redis valkey minio mongo rabbitmq
 	jwt oauth oidc sso bearer refresh session signing encryption master license webhook
+	mot de passe contraseña contrasena clave senha palavra passwort kennwort parola chiave jeton
+	obligatoire requis erforderlich obligatorio obligatoria requerido requerida obrigatório obrigatória obbligatorio obbligatoria richiesto richiesta
 	id name new old not real unused ignored only for in to from and or with
 `)
 
@@ -104,7 +106,7 @@ func examplePayment(kind Kind, v string) bool {
 	return kind == Card && exampleCards[compact(v)] || kind == IBAN && exampleIBANs[compact(v)]
 }
 
-var exampleLabels = map[string]bool{"example": true, "exemple": true, "domain": true, "domaine": true, "yourdomain": true, "votredomaine": true, "test": true}
+var exampleLabels = map[string]bool{"contoso": true, "fabrikam": true, "example": true, "exemple": true, "domain": true, "domaine": true, "yourdomain": true, "votredomaine": true, "test": true}
 
 var reservedSuffixes = map[string]bool{"example": true, "test": true, "invalid": true, "localhost": true}
 
@@ -112,5 +114,8 @@ var reservedSuffixes = map[string]bool{"example": true, "test": true, "invalid":
 func exampleDomain(domain string) bool {
 	labels := strings.Split(domain, ".")
 	last := len(labels) - 1
+	if last > 1 && labels[last-1] == "onmicrosoft" {
+		last--
+	}
 	return reservedSuffixes[labels[last]] || last > 0 && exampleLabels[labels[last-1]]
 }

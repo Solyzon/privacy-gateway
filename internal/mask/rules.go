@@ -62,7 +62,7 @@ var rules = append([]rule{
 	{kind: Secret, hints: []string{"eyj"}, re: regexp.MustCompile(`eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`)},
 	{kind: Secret, hints: []string{"://"}, re: regexp.MustCompile(`[a-z][a-z0-9+.\-]*://([^:/\s@]*):([^@\s/]+)@`), value: 2, allow: credentialsOf},
 	{kind: Secret, hints: envHints, re: regexp.MustCompile(`(?m)^(?:[ \t]*\d+(?:\t|→)|[^\s:]*:(?:\d+:)?|[ \t]*-[ \t]+)?[ \t]*(?:export[ \t]+)?([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|(?:API|SECRET|PRIVATE|ACCESS|CONSUMER|APP|SIGNING|ENCRYPTION|MASTER|LICENSE|CLIENT|SERVICE|AUTH)_?KEY|CREDENTIALS?|AUTH|DSN)(?:_\d+)?)[ \t]*[=:][ \t]*["']?([^\s"'#(),]{6,})["']?[ \t]*$`), value: 2, name: 1, valid: writtenValue},
-	{kind: Secret, hints: credentialHints, re: regexp.MustCompile(`(?i)"([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key))"[ \t]*:[ \t]*"([^"\\\s]{6,})"`), value: 2, name: 1, valid: writtenValue},
+	{kind: Secret, hints: credentialHints, re: regexp.MustCompile(`(?i)"([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key))"[ \t]*:[ \t]*"([^"\\\s]{6,})"`), value: 2, name: 1, valid: writtenValue, allow: func(m []string) bool { return !wordToken(m[1], m[2]) }},
 	{kind: Secret, hints: credentialHints, re: regexp.MustCompile(`(?im)^[ \t]*(?:-[ \t]+)?([a-z0-9_\-]*(?:password|passwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key)):[ \t]+["']?([^\s"'#(),\[\]{}$]{6,})["']?[ \t]*$`), value: 2, name: 1, valid: writtenValue},
 	{kind: IBAN, digits: 2, re: regexp.MustCompile(`[A-Z]{2}\d{2}(?:[ \-\x{a0}\x{202f}]?[A-Z0-9]{4}){2,7}(?:[ \-\x{a0}\x{202f}]?[A-Z0-9]{1,3})?`), bounded: true, valid: validIBAN},
 	{kind: NIR, digits: 13, re: regexp.MustCompile(`[12]` + nirGap + `\d{2}` + nirGap + `(?:0[1-9]|1[0-2]|[2-9]\d)` + nirGap + `(?:\d{2}|2[AB])` + nirGap + `\d{3}` + nirGap + `\d{3}` + nirGap + `\d{2}`), bounded: true, valid: validNIR},
@@ -72,7 +72,7 @@ var rules = append([]rule{
 	{kind: Address, digits: 1, hints: streetHints, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
 	{kind: Address, digits: 6, hints: streetHints, re: regexp.MustCompile(`(?i)\b\d{1,4}(?:[ \t]?(?:bis|ter|quater))?,?[ \t]+(?:rue|avenue|av\.?|boulevard|bd|blvd|chemin|all[ée]e|impasse|place|route|quai|cours|square|passage|sentier|r[ée]sidence|lotissement|faubourg|esplanade|mont[ée]e|ruelle)[ \t]+[^\n\d;|"<>(){}=\[\]]{2,50}[,\n \t]+(?:F-)?\d{5}[ \t]+\p{L}[\p{L}'’\-]*(?:[ \-]\p{L}[\p{L}'’\-]*){0,2}`)},
 	{kind: Address, digits: 1, hints: []string{"street", "st.", "avenue", "ave.", "road", "rd.", "lane", "drive", "boulevard", "blvd"}, re: regexp.MustCompile(`\b\d{1,5}[ \t]+(?:\p{Lu}[\p{L}'\-]*[ \t]+){1,4}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Lane|Drive|Boulevard|Blvd\.?)`)},
-}, slices.Concat(phoneRules, credentialRules, providerRules, labelledRules, identityRules, paperworkRules)...)
+}, slices.Concat(phoneRules, credentialRules, providerRules, labelledRules, identityRules, paperworkRules, languageRules)...)
 
 var envHints = append([]string{"credential", "auth", "dsn"}, credentialHints...)
 

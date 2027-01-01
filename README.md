@@ -38,6 +38,8 @@ what you read     | 42 | Mme Claire Dubois | +33 6 12 34 56 78 |
 Dates of birth, identity document, tax and plate numbers, and French company numbers are masked after
 their label. So are some thirty more token formats, session cookies and password hashes.
 
+Passwords, birth dates, contract parties, full addresses and key-checked identity numbers are also recognised in English, Spanish, Portuguese, German and Italian.
+
 People's names are masked where they are certain: in a table or a record that also holds an e-mail address, a phone number, or a first name and a street address. The same value always gets the same placeholder, so the model can still count, group and match rows.
 
 A placeholder is an HMAC-SHA256 of the value with a 32-byte key that never leaves the machine,

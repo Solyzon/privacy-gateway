@@ -8,16 +8,22 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	// familyWord nomme la colonne du nom de famille : à côté, « nombre » ou « nome » est le prénom.
+	familyWord   = `(?:(?:primer_|segundo_)?apellidos?|sobrenome|apelido|cognome|nachname|familienname)`
+	foreignPhone = `(?:tel[ée]fono|handy(?:nummer)?|telefonnummer|rufnummer|celular|m[óo]vil|telem[óo]vel|cellulare)`
+)
+
 var (
-	nameColumn     = regexp.MustCompile(`^(?:(?:first|last|given|family|middle|maiden|birth|full|contact|customer|holder|cardholder|account_holder|recipient|billing|shipping|patient|employee|guest)_?name|surname|forename|pr[ée]n+o[mn]|nom_complet|nom_de_famille|nom_famille|nom(?:_de)?_naissance|nom(?:_d)?_usage|noms?_(?:et_)?pr[ée]noms?|pr[ée]noms?_(?:et_)?noms?|pr[ée]noms)$`)
-	relatedName    = regexp.MustCompile(`^(?:name|nom|display_?name)$`)
+	nameColumn     = regexp.MustCompile(`^(?:(?:first|last|given|family|middle|maiden|birth|full|contact|customer|holder|cardholder|account_holder|recipient|billing|shipping|patient|employee|guest)_?name|surname|forename|pr[ée]n+o[mn]|nom_complet|nom_de_famille|nom_famille|nom(?:_de)?_naissance|nom(?:_d)?_usage|noms?_(?:et_)?pr[ée]noms?|pr[ée]noms?_(?:et_)?noms?|pr[ée]noms|` + familyWord + `|vorname|(?:nombre|nome)_comple[tm]o|nome_completo|(?:vor_(?:und_)?)?nachname|nombres?_y_apellidos?|nome_e_(?:cognome|apelido|sobrenome)|cognome_e_nome)$`)
+	relatedName    = regexp.MustCompile(`^(?:name|nom|display_?name|nombres?|nome)$`)
 	roleColumn     = regexp.MustCompile(`^(?:contact|participant|responsable|titulaire|salari[ée]|[ée]l[èe]ve|[ée]tudiant|patient|adh[ée]rent|b[ée]n[ée]ficiaire|locataire|pr[ée]sident|tr[ée]sorier|secr[ée]taire|r[ée]f[ée]rent|interlocuteur)e?(?:_(?:du|de|de_la|de_l)_\p{L}+)?$`)
-	addressColumn  = regexp.MustCompile(`^(?:(?:street|billing|shipping|postal|home|delivery|invoice|mailing|residential)_?address(?:_?line)?_?[12]?|address(?:_?line)?_?[12]?|street(?:_?(?:address|line))?_?[12]?|adresse(?:_?(?:postale|ligne))?_?[12]?|rue)$`)
-	contactColumn  = regexp.MustCompile(`(?:^|_)(?:e_?mail|mail|courriel|phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:address|number|pro|perso|personnel|personal|work|fixe|[12]))?$`)
-	phoneColumn    = regexp.MustCompile(`^(?:(?:n°|no|num|numero|numéro)_(?:de_)?)?(?:[a-z]+_)?(?:phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:number|pro|perso|personnel|personal|work|fixe|mobile|portable|` + personRole + `|[12]))?$`)
+	addressColumn  = regexp.MustCompile(`^(?:(?:street|billing|shipping|postal|home|delivery|invoice|mailing|residential)_?address(?:_?line)?_?[12]?|address(?:_?line)?_?[12]?|street(?:_?(?:address|line))?_?[12]?|adresse(?:_?(?:postale|ligne))?_?[12]?|rue|direcci[óo]n(?:_postal)?|domicilio|endere[çc]o|morada|(?:post|wohn)?anschrift|(?:post|wohn)adresse|stra(?:ß|ss)e|indirizzo(?:_di_residenza)?)$`)
+	contactColumn  = regexp.MustCompile(`(?:^|_)(?:e_?mail|mail|courriel|correo(?:_electr[óo]nico)?|` + foreignPhone + `|phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:address|number|pro|perso|personnel|personal|work|fixe|[12]))?$`)
+	phoneColumn    = regexp.MustCompile(`^(?:(?:n°|no|num|numero|numéro)_(?:de_)?)?(?:[a-z]+_)?(?:` + foreignPhone + `|phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:number|pro|perso|personnel|personal|work|fixe|mobile|portable|` + personRole + `|[12]))?$`)
 	phoneValue     = regexp.MustCompile(`^\+?[\d(][\d .\-/()\x{a0}\x{202f}]{6,22}$`)
 	dateValue      = regexp.MustCompile(`^(?:\d+\.\d+$|\d{4}[\-/. ]\d{1,2}[\-/. ]\d{1,2}|\d{1,2}[\-/. ]\d{1,2}[\-/. ]\d{4})`)
-	firstColumn    = regexp.MustCompile(`^(?:first_?name|given_?name|pr[ée]n+o[mn]|forename)$`)
+	firstColumn    = regexp.MustCompile(`^(?:first_?name|given_?name|pr[ée]n+o[mn]|forename|vorname|` + familyWord + `)$`)
 	firstWord      = regexp.MustCompile(`(?i)(?:first|last|given|family|middle|maiden|birth|full) $`)
 	keyGap         = regexp.MustCompile(`[^\p{L}\p{N}°]+`)
 	camelBoundary  = regexp.MustCompile(`([\p{Ll}0-9])(\p{Lu})`)

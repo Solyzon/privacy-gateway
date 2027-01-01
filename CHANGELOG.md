@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.0
+
+- Les mots de passe, dates de naissance, noms de contrat, adresses complètes et numéros d'identité sont reconnus aussi en anglais, espagnol, portugais, allemand et italien.
+- Le mot « mot de passe » traduit dans un fichier de langue, un simple mot rangé sous « …Token » et les adresses d'exemple de Microsoft (`contoso.com`) restent lisibles.
+
 ## 0.19.0
 
 - Un secret ne part plus vers n'importe quel site par WebFetch ou WebSearch : il garde son repère, sauf vers le site d'une adresse que l'utilisateur a collée avec ce secret dedans. Une page piégée ne peut plus le faire envoyer ailleurs par ces deux outils.
