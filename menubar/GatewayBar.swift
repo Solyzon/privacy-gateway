@@ -62,16 +62,33 @@ struct Stats: Decodable {
     }
 }
 
+struct Transition: Decodable, Equatable {
+    let kind, phase, version: String
+
+    var title: String { kind == "update" ? "Mise à jour" : "Redémarrage" }
+    var detail: String {
+        switch phase {
+        case "relay": "Les requêtes en cours se terminent"
+        case "switch": "Le service redémarre"
+        case "check": "Dernières vérifications"
+        default: "Retour à la version précédente"
+        }
+    }
+}
+
 struct Status: Decodable {
     let version, url: String
-    let healthy, claude: Bool
+    let running, healthy, claude: Bool
+    let update: Transition?
 }
 
 let statusEvery: TimeInterval = 300
 let stoppedEvery: TimeInterval = 30
 let stoppedAfter = 3
+let doubtfulAfter = 6
 let userHome = FileManager.default.homeDirectoryForCurrentUser
 let gatewayBinary = userHome.appendingPathComponent(".solyzon/privacy-gateway/bin/privacy-gateway")
+let transitionFile = userHome.appendingPathComponent(".solyzon/privacy-gateway/transition.json")
 
 @discardableResult
 func gateway(_ arguments: String...) async -> (status: Int32, output: Data) {
@@ -101,6 +118,7 @@ final class Monitor: ObservableObject {
     @Published var publicAddress = ""
     @Published var problem = ""
     @Published var relaunching = false
+    @Published var update: Transition?
     private let preview: Bool
     private var misses = 0
     private var answered = false
@@ -113,12 +131,13 @@ final class Monitor: ObservableObject {
         return URLSession(configuration: settings)
     }()
 
-    init(preview: Stats? = nil, version: String? = nil) {
+    init(preview: Stats? = nil, version: String? = nil, update: Transition? = nil) {
         self.preview = preview != nil
+        self.update = update
         if let preview {
             stats = preview
             self.version = version
-            stopped = version == nil
+            stopped = version == nil && update == nil
         } else {
             Task { await watch() }
         }
@@ -138,9 +157,10 @@ final class Monitor: ObservableObject {
     private func checkHealth() async {
         let alive = await answers()
         defer { answered = alive }
-        let wait = misses >= stoppedAfter && alive == answered ? stoppedEvery : alive && misses == 0 && version != nil ? statusEvery : 0
+        let changing = update != nil || FileManager.default.fileExists(atPath: transitionFile.path)
+        let wait = changing ? 0 : misses >= doubtfulAfter && alive == answered ? stoppedEvery : alive && misses == 0 && version != nil ? statusEvery : 0
         guard Date().timeIntervalSince(statusRead) >= wait else { return }
-        await readStatus()
+        await readStatus(alive: alive)
     }
 
     private func answers() async -> Bool {
@@ -149,35 +169,48 @@ final class Monitor: ObservableObject {
         return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
-    private func readStatus() async {
+    private func readStatus(alive: Bool) async {
         let result = await gateway("status", "--json")
         guard result.status == 0, let read = try? JSONDecoder().decode(Status.self, from: result.output) else {
             problem = "État illisible : " + String(decoding: result.output, as: UTF8.self)
+            statusRead = Date()
+            misses = alive ? 0 : misses + 1
+            if misses >= stoppedAfter {
+                version = nil
+                stopped = true
+                if Date() >= nextRelaunch { await relaunch() }
+            }
             return
         }
         status = read
         statusRead = Date()
-        if read.healthy {
-            version = read.version
+        update = read.update
+        if read.healthy { version = read.version }
+        if update != nil || read.healthy && read.running {
             stopped = false
             misses = 0
             return
         }
         misses += 1
-        guard misses >= 2 else { return }
-        version = nil
-        stopped = true
-        if misses >= stoppedAfter, Date() >= nextRelaunch, read.claude { await relaunch() }
+        if !read.healthy, misses >= (alive ? doubtfulAfter : 2) {
+            version = nil
+            stopped = true
+        }
+        if misses >= (alive ? doubtfulAfter : stoppedAfter), Date() >= nextRelaunch, read.claude { await relaunch() }
     }
 
     func relaunch() async {
-        guard !relaunching else { return }
+        guard !relaunching, update == nil else { return }
         relaunching = true
         nextRelaunch = Date().addingTimeInterval(60)
-        let result = await gateway("install")
+        var result = await gateway("restart")
+        if result.status == 2 { result = await gateway("install") }
         problem = result.status == 0 ? "" : String(decoding: result.output, as: UTF8.self)
         relaunching = false
+        statusRead = .distantPast
     }
+
+    var change: Transition? { update ?? (relaunching ? Transition(kind: "restart", phase: "switch", version: "") : nil) }
 
     func refresh() async {
         guard !preview else { return }
@@ -251,7 +284,8 @@ struct GatewayBar: App {
     init() {
         let arguments = CommandLine.arguments
         if arguments.count >= 4, arguments[1] == "--render" {
-            Self.render(json: arguments[2], to: arguments[3], dark: arguments.contains("dark"), stopped: arguments.contains("stopped"))
+            Self.render(json: arguments[2], to: arguments[3], dark: arguments.contains("dark"), stopped: arguments.contains("stopped"),
+                        phase: ["relay", "switch", "check", "rollback"].first(where: arguments.contains))
             exit(0)
         }
         _monitor = StateObject(wrappedValue: Monitor())
@@ -263,7 +297,10 @@ struct GatewayBar: App {
         MenuBarExtra {
             Panel(monitor: monitor)
         } label: {
-            if monitor.stopped {
+            if let change = monitor.change {
+                Image(nsImage: menuBarSymbol("arrow.triangle.2.circlepath"))
+                Text(change.title)
+            } else if monitor.stopped {
                 Image(nsImage: menuBarSymbol("exclamationmark.shield.fill"))
                 Text("Passerelle arrêtée")
             } else {
@@ -273,7 +310,7 @@ struct GatewayBar: App {
         }
         .menuBarExtraStyle(.window)
     }
-    @MainActor private static func render(json: String, to path: String, dark: Bool, stopped: Bool) {
+    @MainActor private static func render(json: String, to path: String, dark: Bool, stopped: Bool, phase: String?) {
         NSApplication.shared.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let back = Color(white: dark ? 0.15 : 0.96)
         let view: NSView
@@ -282,7 +319,8 @@ struct GatewayBar: App {
         } else if let sent = readShots(Data(json.utf8)) {
             view = NSHostingView(rootView: ImagesView(gallery: Gallery(preview: sent)).frame(width: 1080, height: 700).background(back))
         } else if let stats = try? JSONDecoder().decode(Stats.self, from: Data(json.utf8)) {
-            view = NSHostingView(rootView: Panel(monitor: Monitor(preview: stats, version: stopped ? nil : "0.0.0")).background(back))
+            view = NSHostingView(rootView: Panel(monitor: Monitor(preview: stats, version: stopped ? nil : "0.0.0",
+                                                                         update: phase.map { Transition(kind: "update", phase: $0, version: "0.0.1") })).background(back))
         } else { exit(1) }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = view

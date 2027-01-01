@@ -244,6 +244,17 @@ func (s Service) HasMenuBar() bool {
 	return s.OS == "darwin" && err == nil
 }
 
+// wakeMenuBar rouvre l'icône posée mais quittée.
+func (s Service) wakeMenuBar() {
+	if !s.HasMenuBar() {
+		return
+	}
+	agent := s.menuBarAgent()
+	if running, _ := agent.Running(); !running && agent.loaded() {
+		s.Run("launchctl", "kickstart", agent.launchdTarget())
+	}
+}
+
 func (s Service) RemoveMenuBar() error {
 	if s.OS != "darwin" {
 		return errNotMac

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1
+
+- Une mise à jour ne peut plus laisser la passerelle arrêtée : si la nouvelle version ne répond pas, la précédente est remise en marche toute seule.
+- La passerelle garde une priorité normale pendant la mise à jour, même sur un Mac très chargé.
+- La barre des menus affiche « Mise à jour » ou « Redémarrage » avec l'étape en cours, et l'icône se rouvre si elle s'est fermée.
+- « Relancer » et la nouvelle commande `privacy-gateway restart` remettent en marche une passerelle bloquée. Deux relances ne peuvent plus se gêner.
+- Une passerelle qui ne répond plus se relance d'elle-même.
+
 ## 0.15.0
 
 - Le bouton « Images » de la barre des menus montre les dernières images et les derniers PDF avant et après masquage, avec un curseur pour comparer. Ils restent en mémoire, jamais sur le disque.

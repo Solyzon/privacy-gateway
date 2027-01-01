@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const drainLimit = 10*time.Minute + 30*time.Second
+const drainLimit = Drain + 10*time.Second
 
 var startLimit = 30 * time.Second
 
@@ -184,37 +184,32 @@ func (s Service) writeDefinition() (bool, error) {
 	return true, os.WriteFile(path, []byte(content), mode)
 }
 
-func (s Service) replace() error {
-	relay, err := s.launch(s.Binary(), s.Addr, s.Home)
-	if err != nil {
-		return fmt.Errorf("relay: %w", err)
+func (s Service) Install() error { return s.change(false) }
+
+// Restart refait le chemin d'une installation avec le binaire en place, et force la relance.
+func (s Service) Restart() error {
+	s.Source = s.Binary()
+	if _, err := os.Stat(s.Source); err != nil {
+		return fmt.Errorf("passerelle non installée : %w", err)
 	}
-	time.Sleep(500 * time.Millisecond)
-	if relay.exited() {
-		return errors.New("the relay stopped at once, the running gateway is left untouched")
-	}
-	fmt.Println("un relais prend les nouvelles requêtes, l'ancienne passerelle finit les siennes (dix minutes au plus)")
-	if err := s.unregister(); err != nil {
-		return fmt.Errorf("%w, the relay %d keeps answering", err, relay.pid)
-	}
-	if err := s.register(); err != nil {
-		return fmt.Errorf("%w, the relay %d keeps answering", err, relay.pid)
-	}
-	if !waitFor(startLimit, func() bool { running, _ := s.Running(); return running }) {
-		return fmt.Errorf("the new service did not start, the relay %d keeps answering", relay.pid)
-	}
-	time.Sleep(500 * time.Millisecond)
-	relay.stop()
-	return nil
+	return s.change(true)
 }
 
-func (s Service) Install() error {
+func (s Service) change(force bool) error {
 	if s.OS != "darwin" && s.OS != "linux" {
 		return errors.New("unsupported system: " + s.OS)
 	}
-	if err := os.MkdirAll(s.Home, 0o700); err != nil {
+	release, err := s.hold()
+	if err != nil {
 		return err
 	}
+	defer release()
+	err = s.place(force)
+	s.wakeMenuBar()
+	return err
+}
+
+func (s Service) place(force bool) error {
 	source := s.source()
 	_, err := os.Stat(s.Binary())
 	installed := err == nil
@@ -223,9 +218,17 @@ func (s Service) Install() error {
 	}
 	changed := source != s.Binary() && !sameFile(source, s.Binary())
 	loaded := s.loaded()
+	relay, kind := s.Binary(), "restart"
 	if changed {
+		kind = "update"
 		if err := s.tryBinary(source); err != nil {
 			return err
+		}
+		if installed {
+			if err := copyExecutable(s.Binary(), s.previous()); err != nil {
+				return fmt.Errorf("copy binary: %w", err)
+			}
+			relay = s.previous()
 		}
 		if err := copyExecutable(source, s.Binary()); err != nil {
 			return fmt.Errorf("copy binary: %w", err)
@@ -241,17 +244,29 @@ func (s Service) Install() error {
 	if err != nil {
 		return err
 	}
+	mark, stopped := s.marker(kind), true
 	switch {
 	case !loaded:
-		err = s.register()
-	case changed || redefined || !s.Proven(2*time.Second):
-		err = s.replace()
+		mark(PhaseSwitch)
+		if err = s.register(); err == nil {
+			err = s.settle()
+		}
+	case (changed || redefined || force) && waitFor(switchLimit, s.serving):
+		stopped, err = s.replace(mark, relay)
+	case changed || redefined || force:
+		mark(PhaseSwitch)
+		err = s.relaunch()
+	case !waitFor(switchLimit, s.serving):
+		mark(PhaseSwitch)
+		if err = s.settle(); err != nil {
+			err = s.relaunch()
+		}
+	}
+	if err != nil && installed {
+		err = s.recover(mark, changed, stopped, err)
 	}
 	if err != nil {
-		return err
-	}
-	if !waitFor(startLimit, func() bool { return s.Proven(2 * time.Second) }) {
-		return errors.New("the gateway does not answer on " + s.Base() + ", Claude Code settings left unchanged")
+		return fmt.Errorf("%w, Claude Code settings left unchanged", err)
 	}
 	if err := s.wireAccounts(); err != nil {
 		return err

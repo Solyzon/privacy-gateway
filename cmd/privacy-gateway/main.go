@@ -23,9 +23,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.15.0"
+var version = "0.15.1"
 
-const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
+const usage = `privacy-gateway serve | install [--keep-wiring] | restart | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -33,10 +33,19 @@ func main() {
 		os.Exit(2)
 	}
 	svc := service.Default()
+	svc.Version = version
 	var err error
+	switch os.Args[1] {
+	case "install", "restart", "update":
+		signal.Ignore(syscall.SIGPIPE, syscall.SIGHUP)
+	}
 	switch os.Args[1] {
 	case "serve":
 		err = serve(svc, os.Args[2:])
+	case "restart":
+		if err = svc.Restart(); err == nil {
+			fmt.Println("relancée sur " + service.Default().Base())
+		}
 	case "install":
 		svc.KeepWiring = len(os.Args) > 2 && os.Args[2] == "--keep-wiring"
 		err = svc.Install()
@@ -115,8 +124,31 @@ func serve(svc service.Service, args []string) error {
 	if *home == svc.Home && *addr == svc.Addr {
 		go dailyAudit(ctx, svc)
 		go dailyUpdate(ctx, svc)
+		go watchSelf(ctx, svc.Base(), 20*time.Second, 10*time.Second, func() { os.Exit(1) })
 	}
-	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, 10*time.Minute)
+	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, service.Drain)
+}
+
+const silentLimit = 3
+
+// watchSelf arrête un service muet trois fois de suite, que launchd ou systemd relance aussitôt.
+func watchSelf(ctx context.Context, base string, every, limit time.Duration, restart func()) {
+	for silent := 0; ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		if service.HealthyWithin(base, limit) {
+			silent = 0
+			continue
+		}
+		if silent++; silent >= silentLimit && ctx.Err() == nil {
+			fmt.Fprintln(os.Stderr, time.Now().Format(time.RFC3339), "la passerelle ne se répond plus, elle se relance")
+			restart()
+			return
+		}
+	}
 }
 
 func listen(ctx context.Context, addr string, fd int) (net.Listener, error) {

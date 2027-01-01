@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ const (
 
 type Service struct {
 	Label    string
+	Version  string
 	Addr     string
 	Source   string
 	Home     string
@@ -63,7 +65,9 @@ func (s Service) unitPath() string {
 func (s Service) domain() string        { return fmt.Sprintf("gui/%d", os.Getuid()) }
 func (s Service) launchdTarget() string { return s.domain() + "/" + s.Label }
 
-func (s Service) Plist() string {
+func (s Service) Plist() string { return s.plist(s.Binary(), filepath.Join(s.Home, "stderr.log")) }
+
+func (s Service) plist(binary, log string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -72,7 +76,7 @@ func (s Service) Plist() string {
 	<string>` + s.Label + `</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>` + s.Binary() + `</string>
+		<string>` + binary + `</string>
 		<string>serve</string>
 		<string>--addr</string>
 		<string>` + s.Addr + `</string>
@@ -88,9 +92,9 @@ func (s Service) Plist() string {
 	<key>ThrottleInterval</key>
 	<integer>1</integer>
 	<key>ExitTimeOut</key>
-	<integer>600</integer>
+	<integer>` + strconv.Itoa(int(Drain.Seconds())) + `</integer>
 	<key>StandardErrorPath</key>
-	<string>` + filepath.Join(s.Home, "stderr.log") + `</string>
+	<string>` + log + `</string>
 </dict>
 </plist>
 `
@@ -104,7 +108,7 @@ Description=privacy-gateway, masking proxy in front of the Anthropic API
 ExecStart=` + s.Binary() + ` serve --addr ` + s.Addr + `
 Restart=always
 RestartSec=1
-TimeoutStopSec=600
+TimeoutStopSec=` + strconv.Itoa(int(Drain.Seconds())) + `
 
 [Install]
 WantedBy=default.target
@@ -142,12 +146,14 @@ func (s Service) Uninstall() error {
 	switch s.OS {
 	case "darwin":
 		s.Run("launchctl", "bootout", s.launchdTarget())
+		s.dismiss()
 		os.Remove(s.plistPath())
 		if err := s.RemoveMenuBar(); err != nil {
 			return fmt.Errorf("icône de la barre des menus : %w", err)
 		}
 	case "linux":
 		s.Run("systemctl", "--user", "disable", "--now", Unit)
+		s.dismiss()
 		os.Remove(s.unitPath())
 	}
 	return nil

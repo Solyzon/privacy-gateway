@@ -29,6 +29,8 @@ type statusReport struct {
 	AutoUpdate bool   `json:"auto_update"`
 	State      string `json:"state"`
 	Detail     string `json:"detail"`
+
+	Update *service.Transition `json:"update,omitempty"`
 }
 
 func statusText(svc service.Service) {
@@ -41,7 +43,7 @@ func statusJSON(svc service.Service) error {
 	ctx, cancel := context.WithTimeout(context.Background(), statusLimit)
 	defer cancel()
 	findings := auditFindings(ctx, svc, statusHealth)
-	r := statusReport{Version: version, URL: svc.Base(), ManagedBy: svc.ManagedBy(), AutoUpdate: svc.AutoUpdate()}
+	r := statusReport{Version: version, URL: svc.Base(), ManagedBy: svc.ManagedBy(), AutoUpdate: svc.AutoUpdate(), Update: svc.Transition()}
 	r.State, r.Detail = audit.State(findings)
 	for _, f := range findings {
 		switch f.Check {

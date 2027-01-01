@@ -76,6 +76,7 @@ Restart your open Claude Code sessions so they pick up the new setting.
 
 ```bash
 privacy-gateway status    # one-line summary
+privacy-gateway restart   # restarts the gateway, by force when it no longer answers
 privacy-gateway audit     # exits 1 on any gap: service down, setting missing, canary leaking, agent talking to the API directly
 privacy-gateway stats     # today's requests, speed, errors, cost estimate and addresses, in JSON
 privacy-gateway images    # the last images and PDFs, before and after masking, kept in memory only, in JSON

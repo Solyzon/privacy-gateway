@@ -172,8 +172,8 @@ struct Panel: View {
             .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
             Divider()
             HStack(spacing: 2) {
-                Action(title: monitor.relaunching ? "Relance…" : "Relancer", symbol: "arrow.clockwise") { Task { await monitor.relaunch() } }
-                    .disabled(monitor.relaunching).help("Relancer la passerelle")
+                Action(title: monitor.change.map { "\($0.title)…" } ?? "Relancer", symbol: "arrow.clockwise") { Task { await monitor.relaunch() } }
+                    .disabled(monitor.change != nil).help("Relancer la passerelle")
                 Action(title: "Images", symbol: "photo.on.rectangle") { ImagesDesk.shared.open() }.help("Images avant et après masquage")
                 Action(title: "Quitter", symbol: "xmark") { NSApplication.shared.terminate(nil) }
             }
@@ -203,20 +203,21 @@ struct Panel: View {
     }
 
     private var hero: some View {
-        let running = !monitor.stopped
+        let running = !monitor.stopped, change = monitor.change
         let count = monitor.stats?.masked.filter { $0.kind != "image" && $0.kind != "PDF" }.reduce(0) { $0 + $1.count } ?? 0
         return HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Passerelle Solyzon \(monitor.version ?? "")").font(.subheadline).foregroundStyle(Theme.quiet)
-                Text(running ? (count == 0 ? "Rien à masquer" : "\(compact(count)) \(count > 1 ? "infos masquées" : "info masquée")") : "Passerelle arrêtée").font(.title2.bold()).monospacedDigit()
-                Text(running ? "aujourd'hui, \(decimal(monitor.stats?.maskMs ?? 0, 0)) ms par requête" : monitor.relaunching ? "Relance en cours…" : "Clique sur Relancer")
+                Text(change.map { "\($0.title) en cours" } ?? (running ? (count == 0 ? "Rien à masquer" : "\(compact(count)) \(count > 1 ? "infos masquées" : "info masquée")") : "Passerelle arrêtée"))
+                    .font(.title2.bold()).monospacedDigit()
+                Text(change?.detail ?? (running ? "aujourd'hui, \(decimal(monitor.stats?.maskMs ?? 0, 0)) ms par requête" : "Clique sur Relancer"))
                     .font(.body).foregroundStyle(Theme.quiet).monospacedDigit()
             }
             .lineLimit(1).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack(spacing: 5) {
-                Circle().fill(running ? .green : .red).frame(width: 7, height: 7)
-                Text(running ? "Active" : "Arrêtée").font(.subheadline.weight(.medium))
+                Circle().fill(change != nil ? .orange : running ? .green : .red).frame(width: 7, height: 7)
+                Text(change?.title ?? (running ? "Active" : "Arrêtée")).font(.subheadline.weight(.medium))
             }
         }
     }
