@@ -21,7 +21,7 @@ func (t *Table) people() map[string][][]string {
 	if t.persons == nil {
 		t.persons = map[string][][]string{}
 		for v, tok := range t.forward {
-			if t.entries[tok].Kind != Name || t.choices.shows(Name) || !strings.Contains(v, " ") || exampleName(v) {
+			if t.entries[tok].Kind != Name || t.choices.shows(Name, v) || !strings.Contains(v, " ") || exampleName(v) {
 				continue
 			}
 			words := strings.Fields(sameForm(Name, v))
@@ -108,7 +108,7 @@ func (t *Table) mailboxes() map[string][]string {
 	if t.boxes == nil {
 		t.boxes = map[string][]string{}
 		for v, tok := range t.forward {
-			if local, _, ok := strings.Cut(v, "@"); ok && t.entries[tok].Kind == Email && !t.choices.shows(Name) {
+			if local, _, ok := strings.Cut(v, "@"); ok && t.entries[tok].Kind == Email && !t.choices.shows(Email, v) {
 				key := strings.TrimRight(sameForm(Private, local), "0123456789")
 				t.boxes[key] = append(t.boxes[key], v)
 			}

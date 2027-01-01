@@ -108,3 +108,18 @@ func TestEverythingWrittenOnACardIsHiddenButItsLabels(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestAValueMaskedByMistakeStaysReadable(t *testing.T) {
+	table := chosen(Choice{Value: "Zoé Quint", Clear: true}, Choice{Value: "Nébuleuse"}, Choice{Value: "Tr4in-bleu9x", Clear: true})
+	sheet := "prenom;nom;email\nZoé;Quint;zoe.quint@fake.test\nAxel;Brandt;axel.brandt@fake.test\n"
+	got := table.Mask(sheet + "Zoé Quint et Axel Brandt jouent.\nprojet Nébuleuse\npassword: Tr4in-bleu9x")
+	if !strings.Contains(got, "\nZoé Quint et SZ_NAME_") {
+		t.Errorf("the corrected name is still hidden, or another one is readable: %s", got)
+	}
+	if strings.Contains(got, "Tr4in-bleu9x") || strings.Contains(got, "Nébuleuse") {
+		t.Errorf("a correction uncovered something else: %s", got)
+	}
+	if n := len(table.Passed()); n != 0 {
+		t.Errorf("a correction counted as a bypass: %v", table.Passed())
+	}
+}

@@ -23,8 +23,9 @@ const (
 	maxAge = 60 * 24 * time.Hour
 	limit  = 20000
 
-	// Hidden et Bypass viennent de l'utilisateur : une valeur qu'il a dû cacher lui-même, une session où le masquage gênait.
+	// Hidden, Shown et Bypass viennent de l'utilisateur : une valeur qu'il a dû cacher lui-même, une autre masquée à tort, une session où le masquage gênait.
 	Hidden = "hide"
+	Shown  = "show"
 	Bypass = "bypass"
 	// Unknown est un repère écrit dans la conversation que la passerelle n'a jamais donné : déformé, ou venu d'ailleurs.
 	Unknown = "placeholder"

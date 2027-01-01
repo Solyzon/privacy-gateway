@@ -25,6 +25,7 @@ type verdict struct {
 	passed  map[string]mask.Kind
 	doubts  []mask.Doubt
 	hidden  map[mask.Kind]int
+	spots   []Spot
 }
 
 type verdictKey = [32]byte
@@ -87,6 +88,7 @@ func (f *files) check(ctx context.Context, session string, table *mask.Table) fu
 			v.passed = passed
 			f.watch.image(session, file.Data, v.doubts)
 			f.seen.add(file, v)
+			v.spots = nil
 			f.put(key, v)
 		}
 		table.Pass(v.passed)
@@ -150,8 +152,11 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 	}
 	identity := false
 	found := map[vision.Box]target{}
+	var readable []Spot
+	var all []vision.Text
 	data, media, err := f.reader.Redact(file.Data, file.Kind == "PDF", func(texts []vision.Text) vision.Choice {
 		var choice vision.Choice
+		all = texts
 		var names []string
 		for _, text := range texts {
 			if id, card := mask.ReadIdentity(text.Value); card {
@@ -162,7 +167,13 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 			if !text.Exact {
 				text.Value = letters(text.Value)
 			}
+			for _, c := range text.Cells {
+				readable = append(readable, spots(text, c.Passage, "", text.Value[c.Start:c.End])...)
+			}
 			add := func(start, end int, label string, t target) {
+				if table.Shows(t.record) {
+					return
+				}
 				from := utf8.RuneCountInString(text.Value[:start])
 				box := vision.Box{Text: i, Start: from, End: from + utf8.RuneCountInString(text.Value[start:end]), Label: label}
 				choice.Boxes, found[box] = append(choice.Boxes, box), t
@@ -207,6 +218,15 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 					holder = append(holder, p.Passage)
 				}
 			}
+			if !table.Bypassed() {
+				for _, p := range mask.StackedNames(text.Value, text.Cells) {
+					if !slices.ContainsFunc(append(band, holder...), p.Meets) {
+						r := mask.Record{Kind: mask.Name, Name: mask.Pictured, Value: text.Value[p.Start:p.End]}
+						add(p.Start, p.End, table.Token(r), target{record: r, sure: true, blind: holderLabel})
+						holder = append(holder, p)
+					}
+				}
+			}
 			reachable := slices.ContainsFunc(spans, func(s mask.Span) bool {
 				return (s.Record.Kind == mask.Email || s.Record.Kind == mask.Phone) && certain(s.Record, text.Value[:s.Start])
 			})
@@ -228,8 +248,13 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 			}
 		}
 		return choice
-	}, func(box vision.Box, again string) string {
+	}, func(box vision.Box, again string) (written string) {
 		t := found[box]
+		defer func() {
+			if written != "" {
+				v.spots = append(v.spots, hiddenSpots(all[box.Text], box, t.record)...)
+			}
+		}()
 		if !t.read {
 			again = letters(again)
 		}
@@ -268,6 +293,9 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 	}
 	if identity && data != "" {
 		v.checked.Tokens = append(v.checked.Tokens, identityNote)
+	}
+	if data != "" {
+		v.spots = append(v.spots, readable...)
 	}
 	v.checked.Read, v.checked.Data, v.checked.Media = true, data, media
 	return v

@@ -12,9 +12,10 @@ import (
 // Private est le type d'une valeur que l'utilisateur a demandé de toujours masquer.
 const Private Kind = "PRIVATE"
 
-// Choice est une décision de l'utilisateur : une valeur à toujours masquer, ou, sans valeur, une session en bypass. Les dates sont en millisecondes, zéro pour « jamais ».
+// Choice est une décision de l'utilisateur : une valeur à toujours masquer, ou à ne jamais masquer quand Clear est vrai, ou, sans valeur, une session en bypass. Les dates sont en millisecondes, zéro pour « jamais ».
 type Choice struct {
 	Value   string `json:"v,omitempty"`
+	Clear   bool   `json:"c,omitempty"`
 	Session string `json:"s,omitempty"`
 	Added   int64  `json:"a"`
 	Until   int64  `json:"u,omitempty"`
@@ -33,6 +34,7 @@ type Choices struct {
 	id     string
 	bypass bool
 	hidden *regexp.Regexp
+	clear  *regexp.Regexp
 	cache  *findCache
 }
 
@@ -42,13 +44,19 @@ func NewChoices(list []Choice) *Choices {
 	}
 	raw, _ := json.Marshal(list)
 	c := &Choices{id: string(raw), cache: newFindCache(20000)}
-	var hidden []string
+	var hidden, clear []string
 	for _, choice := range list {
-		if choice.Bypass() {
+		switch {
+		case choice.Bypass():
 			c.bypass = true
-		} else {
+		case choice.Clear:
+			clear = append(clear, anyWriting(choice.Value))
+		default:
 			hidden = append(hidden, choice.Value)
 		}
+	}
+	if len(clear) > 0 {
+		c.clear = regexp.MustCompile(`(?i)^(?:` + strings.Join(clear, "|") + `)$`)
 	}
 	if len(hidden) > 0 {
 		slices.SortFunc(hidden, func(a, b string) int { return len(b) - len(a) })
@@ -100,10 +108,13 @@ func (c *Choices) find(text string) []Finding {
 	return out
 }
 
-// shows dit qu'un type de valeur passe en clair : tout, en bypass, sauf les secrets et ce que l'utilisateur veut toujours masquer.
-func (c *Choices) shows(kind Kind) bool {
-	return c != nil && c.bypass && kind != Secret && kind != Private
+// shows dit qu'une valeur passe en clair : toutes, en bypass, ou celle que l'utilisateur a dite masquée à tort. Jamais un secret ni ce qu'il veut toujours masquer.
+func (c *Choices) shows(kind Kind, value string) bool {
+	return c != nil && kind != Secret && kind != Private && (c.bypass || c.clear != nil && c.clear.MatchString(strings.TrimSpace(value)))
 }
+
+// Shows dit qu'une décision de l'utilisateur laisse cette valeur lisible.
+func (t *Table) Shows(r Record) bool { return t.choices.shows(r.Kind, r.Value) }
 
 // Choose donne les décisions qui valent pour le prompt système et pour les messages. Le système garde celles du début de la session : le changer en route ferait refuser le prochain tour.
 func (t *Table) Choose(system, messages *Choices) {
@@ -136,14 +147,16 @@ func (t *Table) found(text string) []Finding {
 	if extra := t.choices.find(text); len(extra) > 0 {
 		found = keep(append(slices.Clone(found), extra...))
 	}
-	if !t.choices.bypass {
+	if !t.choices.bypass && t.choices.clear == nil {
 		return found
 	}
 	return slices.DeleteFunc(slices.Clone(found), func(f Finding) bool {
-		if !t.choices.shows(f.Kind) {
+		if !t.choices.shows(f.Kind, f.Value) {
 			return false
 		}
-		t.pass(f.Kind, f.Value)
+		if t.choices.bypass {
+			t.pass(f.Kind, f.Value)
+		}
 		return true
 	})
 }

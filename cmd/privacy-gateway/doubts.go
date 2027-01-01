@@ -31,6 +31,7 @@ var doubtNames = map[string]string{
 	mask.SentenceDoubt: "nom en phrase",
 	mask.ImageDoubt:    "lecture d'image",
 	doubts.Hidden:      "caché à la main",
+	doubts.Shown:       "masqué à tort",
 	doubts.Bypass:      "bypass",
 	doubts.Unknown:     "repère inconnu",
 }

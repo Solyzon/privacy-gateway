@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- Dans la fenêtre des images, un clic sur un passage le corrige : « Ne plus masquer » pour un passage caché à tort, « Toujours masquer » pour un oubli. La commande `privacy-gateway show` fait le premier geste depuis le terminal.
+- Une personne déjà connue de la session est masquée partout, dans une phrase comme dans une image, même avec une lettre mal lue.
+- Un prénom écrit au-dessus de son nom en capitales (arbre généalogique, badge, trombinoscope) est masqué, et une même famille garde le même repère.
+- Un cache trop petit porte les quatre premiers chiffres de son repère au lieu d'un aplat vide.
+
 ## 0.16.0
 
 - Sur Mac, les sessions de code ouvertes dans l'application de bureau passent par la passerelle : leurs secrets et données personnelles sont masqués comme dans le terminal.

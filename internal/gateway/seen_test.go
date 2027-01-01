@@ -3,12 +3,14 @@ package gateway
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/Solyzon/privacy-gateway/internal/body"
 	"github.com/Solyzon/privacy-gateway/internal/mask"
+	"github.com/Solyzon/privacy-gateway/internal/vision"
 )
 
 func TestTheLastImagesAreKeptWithinBoundsAndShownOnlyAtTheSecretAddress(t *testing.T) {
@@ -43,5 +45,23 @@ func TestTheLastImagesAreKeptWithinBoundsAndShownOnlyAtTheSecretAddress(t *testi
 	g.legacyUntil = g.legacyUntil.AddDate(-10, 0, 0)
 	if w := ask(seenPath); w.Code != http.StatusForbidden {
 		t.Errorf("open without the secret: %d", w.Code)
+	}
+}
+
+func TestPassagesOfAnImageAreLocated(t *testing.T) {
+	text := vision.Text{Value: "Zoé Quint 42\nclé", Page: 2, Width: 200, Height: 100, Cells: []mask.Cell{
+		{Passage: mask.Passage{Start: 0, End: 13}, X: 20, Y: 10, W: 130, H: 20},
+		{Passage: mask.Passage{Start: 14, End: 18}, X: 20, Y: 50, W: 40, H: 20},
+	}}
+	got := hiddenSpots(text, vision.Box{Start: 4, End: 9}, mask.Record{Kind: mask.Name, Value: "Quint"})
+	want := Spot{Page: 2, X: 0.35, Y: 0.1, W: 0.25, H: 0.2, Kind: mask.Name, Value: "Quint"}
+	if len(got) != 1 || math.Abs(got[0].X-want.X)+math.Abs(got[0].W-want.W) > 1e-9 {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if got[0].X, got[0].W = want.X, want.W; got[0] != want {
+		t.Errorf("got %+v, want %+v", got[0], want)
+	}
+	if got := hiddenSpots(text, vision.Box{Start: 13, End: 16}, mask.Record{Kind: mask.Secret, Value: "clé"}); len(got) != 1 || got[0].Value != "" {
+		t.Errorf("a secret is offered for correction: %+v", got)
 	}
 }

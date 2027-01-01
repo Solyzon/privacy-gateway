@@ -106,6 +106,7 @@ If the binary is gone, remove `ANTHROPIC_BASE_URL`, `HTTPS_PROXY` and `NODE_EXTR
 privacy-gateway bypass [--for 15m|1h|session]   # this Claude Code session goes out in clear, 1 hour by default
 privacy-gateway bypass off
 privacy-gateway hide <value>                    # always masked, even in a sentence
+privacy-gateway show <value>                    # masked by mistake, readable from now on
 privacy-gateway list
 privacy-gateway forget <number>
 ```

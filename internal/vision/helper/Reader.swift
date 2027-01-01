@@ -15,15 +15,19 @@ let maxPageSide: CGFloat = 2400
 let scannedPageText = 16
 let maxOutput = 3_500_000
 let jpegQuality = 0.9
+// Sous cette taille en pixels un repère ne se lit plus : le cache ne porte que ses premiers chiffres.
+let smallestLabel: CGFloat = 8
+let shortLabel = 4
 
 struct Box: Decodable { let text: Int; let start: Int; let end: Int; let label: String }
 struct Request: Decodable { let op: String; var data: String?; var pdf: Bool?; var boxes: [Box]?; var text: Int?; var texts: [String]? }
 struct Person: Encodable { let text: Int; let value: String; let sure: Double }
-struct Answer: Encodable { var texts: [String]?; var people: [Person]?; var exact: [Bool]?; var data: String?; var media: String?; var error: String? }
+struct Answer: Encodable { var texts: [String]?; var cells: [[[Int]]]?; var pages: [[Int]]?; var people: [Person]?; var exact: [Bool]?; var data: String?; var media: String?; var error: String? }
 struct Failure: Error { let reason: String }
 
 // Un texte lu sur une page, et la façon de retrouver les rectangles (0 à 1, origine en bas à gauche) d'un passage.
-struct Passage { let page: Int; let text: String; var image: CGImage?; var face = false; let rects: (Range<Int>) -> [CGRect] }
+// Une case porte son début et sa longueur dans le texte, puis sa place en pixels (gauche, haut, largeur, hauteur).
+struct Passage { let page: Int; let text: String; var image: CGImage?; var face = false; var cells: [[Int]] = []; let rects: (Range<Int>) -> [CGRect] }
 
 func people(_ texts: [String]) -> [Person] {
 	let tagger = NLTagger(tagSchemes: [.nameType])
@@ -81,7 +85,10 @@ func recognize(_ image: CGImage, page: Int, codes withCodes: Bool = true) throws
 		text += "\n"
 		length += 1
 	}
-	var passages = [Passage(page: page, text: text, image: image) { range in
+	let cells = segments.map { segment in
+		[segment.start, segment.count] + [segment.box.minX * width, (1 - segment.box.maxY) * height, segment.box.width * width, segment.box.height * height].map { Int($0.rounded()) }
+	}
+	var passages = [Passage(page: page, text: text, image: image, cells: cells) { range in
 		segments.compactMap { segment in
 			let low = max(range.lowerBound, segment.start), high = min(range.upperBound, segment.start + segment.count)
 			guard low < high else { return nil }
@@ -113,7 +120,10 @@ func cover(_ context: CGContext, _ rects: [CGRect], label: String, width: CGFloa
 		context.fill(box)
 		if box.width > widest.width { widest = box }
 	}
-	let size = min(widest.height * 0.75, widest.width / (CGFloat(label.count) * 0.62))
+	let room = { (text: String) in min(widest.height * 0.75, widest.width / (CGFloat(text.count) * 0.62)) }
+	let digits = label.hasPrefix("SZ_") ? label.split(separator: "_").last.map { String($0.prefix(shortLabel)) } : nil
+	let label = room(label) < smallestLabel ? digits ?? label : label
+	let size = room(label)
 	guard size >= 5 else { return }
 	let attributes = [kCTFontAttributeName: CTFontCreateWithName("Menlo" as CFString, size, nil), kCTForegroundColorAttributeName: CGColor(red: 1, green: 1, blue: 1, alpha: 1)] as CFDictionary
 	guard let string = CFAttributedStringCreate(nil, label as CFString, attributes) else { return }
@@ -335,7 +345,7 @@ struct Reader {
 				guard let text = request.data, let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters) else { throw Failure(reason: "base64") }
 				let source: Source = request.pdf == true ? try Book(data) : try Picture(data)
 				current = source
-				return Answer(texts: source.passages.map(\.text), exact: source.passages.map { $0.image == nil })
+				return Answer(texts: source.passages.map(\.text), cells: source.passages.map(\.cells), pages: source.passages.map { [$0.page, $0.image?.width ?? 0, $0.image?.height ?? 0] }, exact: source.passages.map { $0.image == nil })
 			case "people":
 				return Answer(people: people(request.texts ?? []))
 			case "faces":

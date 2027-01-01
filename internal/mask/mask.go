@@ -270,7 +270,7 @@ func (t *Table) known() *strings.Replacer {
 	type pair struct{ old, token string }
 	var pairs []pair
 	for v, tok := range t.forward {
-		if len(v) < remaskMinLength || t.entries[tok].Local || t.choices.shows(t.entries[tok].Kind) {
+		if len(v) < remaskMinLength || t.entries[tok].Local || t.choices.shows(t.entries[tok].Kind, v) {
 			continue
 		}
 		pairs = append(pairs, pair{v, tok})
@@ -334,7 +334,7 @@ func (t *Table) Spans(text string) []Span {
 	}
 	var held []string
 	for v, tok := range t.forward {
-		if len(v) >= remaskMinLength && !t.entries[tok].Local && !t.choices.shows(t.entries[tok].Kind) && strings.Contains(text, v) {
+		if len(v) >= remaskMinLength && !t.entries[tok].Local && strings.Contains(text, v) && !t.choices.shows(t.entries[tok].Kind, v) {
 			held = append(held, v)
 		}
 	}

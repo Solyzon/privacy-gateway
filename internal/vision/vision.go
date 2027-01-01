@@ -53,6 +53,10 @@ type Choice struct {
 type Text struct {
 	Value string
 	Exact bool
+	Cells []mask.Cell
+	// Page et Width, Height situent les cases : la page à partir de zéro, et sa taille en pixels.
+	Page          int
+	Width, Height float64
 }
 
 type request struct {
@@ -68,6 +72,10 @@ type request struct {
 type answer struct {
 	Texts []string `json:"texts"`
 	Exact []bool   `json:"exact"`
+	// Cells donne pour chaque texte ses morceaux : début, longueur, gauche, haut, largeur, hauteur.
+	Cells [][][6]int `json:"cells"`
+	// Pages donne pour chaque texte sa page, et la largeur et la hauteur de l'image lue.
+	Pages [][3]int `json:"pages"`
 	Data  string   `json:"data"`
 	Media string   `json:"media"`
 	Error string   `json:"error"`
@@ -186,6 +194,13 @@ func (r *Reader) Redact(data string, pdf bool, choose func([]Text) Choice, label
 	texts := make([]Text, len(read.Texts))
 	for i, t := range read.Texts {
 		texts[i] = Text{Value: t, Exact: i < len(read.Exact) && read.Exact[i]}
+		if i < len(read.Cells) {
+			texts[i].Cells = cells(t, read.Cells[i])
+		}
+		if i < len(read.Pages) {
+			p := read.Pages[i]
+			texts[i].Page, texts[i].Width, texts[i].Height = p[0], float64(p[1]), float64(p[2])
+		}
 	}
 	choice := choose(texts)
 	boxes, faces, next := choice.Boxes, []Box(nil), len(texts)
@@ -221,6 +236,25 @@ func (r *Reader) Redact(data string, pdf bool, choose func([]Text) Choice, label
 	}
 	drawn, err := r.ask(request{Op: "redact", Boxes: boxes}, timeout)
 	return drawn.Data, drawn.Media, err
+}
+
+// cells place chaque morceau dans le texte en octets, le lecteur comptant en caractères.
+func cells(text string, read [][6]int) []mask.Cell {
+	if len(read) == 0 {
+		return nil
+	}
+	var at []int
+	for i := range text {
+		at = append(at, i)
+	}
+	at = append(at, len(text))
+	out := make([]mask.Cell, 0, len(read))
+	for _, c := range read {
+		if c[0] >= 0 && c[1] > 0 && c[0]+c[1] < len(at) {
+			out = append(out, mask.Cell{Passage: mask.Passage{Start: at[c[0]], End: at[c[0]+c[1]]}, X: float64(c[2]), Y: float64(c[3]), W: float64(c[4]), H: float64(c[5])})
+		}
+	}
+	return out
 }
 
 // People reconnaît les noms de personnes par le modèle de macOS, seulement si le lecteur est déjà chargé : rien n'attend cette réponse.

@@ -40,7 +40,7 @@ func (t *Table) nameIndex() map[string][]string {
 			if t.system && t.entries[tok].Name == Pictured {
 				continue
 			}
-			if r, _ := utf8.DecodeRuneInString(v); t.entries[tok].Kind == Name && !t.choices.shows(Name) && unicode.IsUpper(r) && utf8.RuneCountInString(v) >= 2 {
+			if r, _ := utf8.DecodeRuneInString(v); t.entries[tok].Kind == Name && !t.choices.shows(Name, v) && unicode.IsUpper(r) && utf8.RuneCountInString(v) >= 2 {
 				first := v[:wordEnd(v)]
 				t.names[first] = append(t.names[first], v)
 				if t.linked && strings.Contains(v, " ") {
@@ -168,7 +168,7 @@ func (t *Table) remaskNames(text string) string {
 			if v == "" {
 				v = t.ownerOf(text[pos:])
 			}
-			if v != "" && !t.Knows(v) {
+			if v != "" && !t.Knows(v) && !t.choices.shows(Name, v) {
 				out.WriteString(text[done:pos])
 				out.WriteString(t.add(Name, v, Pictured))
 				done, next = pos+len(v), pos+len(v)
@@ -182,7 +182,7 @@ func (t *Table) remaskNames(text string) string {
 				if hidden == "" && strings.Contains(v, " ") {
 					hidden = t.forward[v]
 				}
-				if hidden != "" {
+				if hidden != "" && !t.choices.shows(Name, text[pos:stop]) {
 					out.WriteString(text[done:pos])
 					out.WriteString(hidden)
 					done, next = stop, stop

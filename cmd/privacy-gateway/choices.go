@@ -46,6 +46,8 @@ func choose(svc service.Service, command string, args []string) error {
 	home := fs.String("home", svc.Home, "state folder")
 	lasts := fs.String("for", usualLength, "15m, 1h or session")
 	all := fs.Bool("all", false, "every value")
+	kind := fs.String("kind", "", "kind the value was wrongly masked as")
+	pictured := fs.Bool("image", false, "value read in an image")
 	var words []string
 	for fs.Parse(args); fs.NArg() > 0; fs.Parse(args) {
 		words, args = append(words, fs.Arg(0)), fs.Args()[1:]
@@ -68,24 +70,42 @@ func choose(svc service.Service, command string, args []string) error {
 	case "forget":
 		return forget(ask, list, value, *all)
 	}
-	if err := hide(list, value); err != nil {
+	if err := checkValue(value); err != nil {
 		return err
 	}
-	noteDoubt(*home, doubts.Entry{Reason: doubts.Hidden, Kind: string(mask.Private), Shape: mask.Shape(value), Sample: mask.Invented(value)})
+	note := doubts.Entry{Reason: doubts.Hidden, Kind: string(mask.Private), Shape: mask.Shape(value), Sample: mask.Invented(value)}
+	if *pictured {
+		note.Label = "image"
+	}
+	choice := mask.Choice{Value: value, Added: time.Now().UnixMilli()}
+	if command == "show" {
+		if _, ok := ask.confirm(question{Title: "Ne plus masquer ?", Detail: value, Note: "Cette valeur partira telle quelle à Anthropic, dans toutes les sessions. Un mot de passe ou une clé reste caché.", Yes: "Ne plus masquer"}); !ok {
+			return errRefused
+		}
+		choice.Clear, note.Reason, note.Kind = true, doubts.Shown, *kind
+	}
+	if err := list.Add(choice); err != nil {
+		return err
+	}
+	noteDoubt(*home, note)
+	fmt.Println(always(choice))
 	return nil
 }
 
-func hide(list *gateway.Choices, value string) error {
+func always(c mask.Choice) string {
+	if c.Clear {
+		return "jamais masqué : " + c.Value
+	}
+	return "toujours masqué : " + c.Value
+}
+
+func checkValue(value string) error {
 	if n := utf8.RuneCountInString(value); n < shortestValue || n > longestValue || strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("une valeur de %d à %d caractères, sur une ligne, est attendue", shortestValue, longestValue)
 	}
 	if mask.Placeholder.MatchString(value) {
 		return errors.New("ce repère n'est pas connu ici, donner la valeur elle-même")
 	}
-	if err := list.Add(mask.Choice{Value: value, Added: time.Now().UnixMilli()}); err != nil {
-		return err
-	}
-	fmt.Println("toujours masqué : " + value)
 	return nil
 }
 
@@ -182,7 +202,7 @@ func forget(ask asker, list *gateway.Choices, which string, all bool) error {
 		return errors.New("numéro attendu, donné par privacy-gateway list")
 	}
 	choice := active[n-1]
-	if !choice.Bypass() {
+	if !choice.Bypass() && !choice.Clear {
 		if _, ok := ask.confirm(question{Title: "Ne plus masquer ?", Detail: choice.Value, Note: "Cette valeur ne sera plus cachée que si elle est reconnue.", Yes: "Ne plus masquer"}); !ok {
 			return errRefused
 		}
@@ -201,7 +221,7 @@ func printChoices(list *gateway.Choices) error {
 	for i, c := range active {
 		switch {
 		case !c.Bypass():
-			fmt.Printf("%d. toujours masqué : %s\n", i+1, c.Value)
+			fmt.Printf("%d. %s\n", i+1, always(c))
 		case c.Until > 0:
 			fmt.Printf("%d. bypass de la session %.8s jusqu'à %s\n", i+1, c.Session, time.UnixMilli(c.Until).Format("15:04"))
 		default:

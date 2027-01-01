@@ -323,6 +323,8 @@ struct GatewayBar: App {
         let view: NSView
         if let question = try? JSONDecoder().decode(Question.self, from: Data(json.utf8)) {
             view = NSHostingView(rootView: ConsentView(question: question) { _, _ in }.background(back))
+        } else if let spot = try? JSONDecoder().decode(Spot.self, from: Data(json.utf8)) {
+            view = NSHostingView(rootView: Correction(spot: spot) {}.background(back))
         } else if let sent = readShots(Data(json.utf8)) {
             view = NSHostingView(rootView: ImagesView(gallery: Gallery(preview: sent)).frame(width: 1080, height: 700).background(back))
         } else if let stats = try? JSONDecoder().decode(Stats.self, from: Data(json.utf8)) {

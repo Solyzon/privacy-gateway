@@ -23,9 +23,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.16.0"
+var version = "0.17.0"
 
-const usage = `privacy-gateway serve | install [--keep-wiring] | restart | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
+const usage = `privacy-gateway serve | install [--keep-wiring] | restart | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | show <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -77,7 +77,7 @@ func main() {
 		err = journal(svc, os.Args[2:])
 	case "notice":
 		notice(svc, os.Args[2:])
-	case "bypass", "hide", "list", "forget":
+	case "bypass", "hide", "show", "list", "forget":
 		err = choose(svc, os.Args[1], os.Args[2:])
 	case "images":
 		err = images(svc)

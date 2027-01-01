@@ -51,7 +51,7 @@ type edit struct {
 	text       string
 }
 
-const hiddenNote = "Hidden above by the local privacy gateway, in reading order: "
+const hiddenNote = "Hidden above by the local privacy gateway, in reading order (a small box shows only the first 4 digits): "
 
 // MaskFiles soumet chaque pièce jointe à check, remplace les pièces noircies et donne leurs repères en toutes lettres juste après, puisqu'un repère dessiné se lit mal.
 func MaskFiles(b []byte, check func(File) Checked) ([]byte, FileReport) {
