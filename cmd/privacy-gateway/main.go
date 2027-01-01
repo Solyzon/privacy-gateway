@@ -22,7 +22,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.12.1"
+var version = "0.12.2"
 
 const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
 

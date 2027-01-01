@@ -178,3 +178,16 @@ func TestStateFollowsTheWorstFinding(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStateNamesTheAppInOneSentence(t *testing.T) {
+	bypass := Finding{Check: "bypass", Detail: "en direct, sans la passerelle : opencode (pid 98146) ; le reste", Summary: directly([]string{"opencode"})}
+	if state, detail := State([]Finding{bypass}); state != "bypassed" || detail != "opencode se connecte sans passer par le proxy" {
+		t.Fatalf("got %q, %q", state, detail)
+	}
+	if got := directly([]string{"codex", "opencode"}); got != "codex, opencode se connectent sans passer par le proxy" {
+		t.Fatalf("got %q", got)
+	}
+	if _, detail := State([]Finding{{Check: "settings", Detail: "adresse absente"}}); detail != "settings : adresse absente" {
+		t.Fatalf("got %q", detail)
+	}
+}

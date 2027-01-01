@@ -2,6 +2,7 @@ package audit
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +18,8 @@ type Finding struct {
 	Check  string `json:"check"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail"`
+	// Summary is the one sentence shown outside the audit, in place of Detail.
+	Summary string `json:"-"`
 }
 
 type Conn struct {
@@ -78,7 +81,7 @@ func Run(e Env) []Finding {
 	} else {
 		toAnthropic := set(anthropic)
 		toOpenAI := set(openai)
-		direct, browsers, routed := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		direct, apps, browsers, routed := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, c := range conns {
 			if c.PID == e.GatewayPID || c.Command == "privacy-gateway" {
 				continue
@@ -100,6 +103,7 @@ func Run(e Env) []Finding {
 				label = strings.TrimSpace("Claude Code " + strings.TrimPrefix(label, "claude"))
 			}
 			direct[fmt.Sprintf("%s (pid %s)", label, c.PID)] = true
+			apps[label] = true
 		}
 		outside := ""
 		if len(browsers) > 0 {
@@ -115,6 +119,7 @@ func Run(e Env) []Finding {
 			add("bypass", true, "aucun agent ne parle à Anthropic ou à OpenAI sans la passerelle%s", outside)
 		} else {
 			add("bypass", false, "en direct, sans la passerelle : %s ; une session ouverte avant l'installation se relance, une session neuve passe en règle à son premier message%s", strings.Join(sorted(direct), ", "), outside)
+			out[len(out)-1].Summary = directly(sorted(apps))
 		}
 	}
 
@@ -144,17 +149,25 @@ func State(findings []Finding) (state, detail string) {
 	failed := map[string]string{}
 	for _, f := range findings {
 		if !f.OK {
-			failed[f.Check] = f.Detail
+			failed[f.Check] = cmp.Or(f.Summary, f.Check+" : "+f.Detail)
 		}
 	}
 	for _, kind := range states {
 		for _, check := range kind.checks {
 			if detail, found := failed[check]; found {
-				return kind.state, check + " : " + detail
+				return kind.state, detail
 			}
 		}
 	}
 	return "active", ""
+}
+
+func directly(apps []string) string {
+	verb := "se connecte"
+	if len(apps) > 1 {
+		verb = "se connectent"
+	}
+	return strings.Join(apps, ", ") + " " + verb + " sans passer par le proxy"
 }
 
 func set(values []string) map[string]bool {
