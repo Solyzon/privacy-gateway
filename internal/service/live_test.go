@@ -183,7 +183,8 @@ func TestLiveKilledUpdateKeepsAnswering(t *testing.T) {
 	}
 	helper.Process.Kill()
 	helper.Wait()
-	if s.Transition() != nil || !strings.Contains(s.answer(), `"ok"`) {
+	// Un programme lancé par l'installation tuée garde le verrou le temps de démarrer.
+	if !waitFor(2*time.Second, func() bool { return s.Transition() == nil }) || !strings.Contains(s.answer(), `"ok"`) {
 		t.Fatal("après l'arrêt brutal :", s.Transition(), s.answer())
 	}
 	old := s.pid()
