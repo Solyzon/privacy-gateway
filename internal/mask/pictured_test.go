@@ -13,6 +13,8 @@ func TestPicturedNames(t *testing.T) {
 		"BL Bastien Lefort\nenvoyé par Bastien Lefort hier":     "Bastien Lefort|Bastien Lefort",
 		"Mona Sans\nVictor Mono\nKarla VARIABLE":                "",
 		"Siam Center\nORSYS France\nLévy Conseil":               "",
+		"Modifier les accès de Jean-\nMenu   Claude Vanier":     "Jean-|Claude Vanier",
+		"Ajouter un sous-\nClaude Code":                         "",
 		"Saint-Jean de Braye":                                   "",
 		"Claude Marchand":                                       "Claude Marchand",
 		"Claude Code\nClaude Opus\nClaude API\nClaude Page":     "",

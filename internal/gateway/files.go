@@ -194,6 +194,18 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 						holder = append(holder, p)
 					}
 				}
+				for _, p := range table.KnownPeople(text.Value) {
+					if slices.ContainsFunc(append(band, holder...), p.Meets) {
+						continue
+					}
+					r := mask.Record{Kind: mask.Name, Name: mask.Pictured, Value: text.Value[p.Start:p.End]}
+					blind := ""
+					if !p.Sure {
+						blind = holderLabel
+					}
+					add(p.Start, p.End, table.Token(r), target{record: r, sure: p.Sure, blind: blind})
+					holder = append(holder, p.Passage)
+				}
 			}
 			reachable := slices.ContainsFunc(spans, func(s mask.Span) bool {
 				return (s.Record.Kind == mask.Email || s.Record.Kind == mask.Phone) && certain(s.Record, text.Value[:s.Start])

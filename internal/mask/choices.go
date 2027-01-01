@@ -120,7 +120,7 @@ func (t *Table) Scope(system bool) {
 		t.system, t.names = system, nil
 	}
 	if next != t.choices {
-		t.choices, t.replacer, t.names = next, nil, nil
+		t.choices, t.replacer, t.names, t.persons, t.boxes = next, nil, nil, nil, nil
 	}
 }
 

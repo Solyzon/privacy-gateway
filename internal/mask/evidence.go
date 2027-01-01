@@ -19,6 +19,7 @@ func provenNames(text string) map[string]bool {
 	names, family := map[string]bool{}, map[string]bool{}
 	var others []pictured
 	placed := map[[2]int]bool{}
+	var broken []pictured
 	prove := func(c pictured) {
 		names[c.value], placed[[2]int{c.line, c.row}] = true, true
 		family[familyName(c.value)] = true
@@ -27,6 +28,15 @@ func provenNames(text string) map[string]bool {
 	for n, l := range lines(text) {
 		for i, cell := range cellGap.Split(text[l.start:l.end], -1) {
 			c := pictured{afterInitials(strings.TrimSpace(cell)), n, i}
+			if strings.HasSuffix(c.value, "-") {
+				broken = append(broken, c)
+			}
+			for _, b := range broken {
+				start := b.value[strings.LastIndex(b.value, " ")+1:]
+				if n-b.line > 0 && n-b.line < 3 && person(c.value) && len(strings.Fields(c.value)) == 2 && FullName(start+c.value) {
+					names[start], names[c.value] = true, true
+				}
+			}
 			if FullName(c.value) || slices.ContainsFunc(mailboxes, func(m []string) bool { return mailboxOf(c.value, m[1], m[2]) }) {
 				prove(c)
 			} else {
@@ -138,6 +148,13 @@ func Reread(value, again string) (same, close bool) {
 		return false, false
 	}
 	row := make([]int, len(got)+1)
+	editRow(row, want, got)
+	best := slices.Min(row)
+	return best == 0, best <= len(want)/6
+}
+
+// editRow remplit la dernière ligne de la distance d'édition entre deux mots, la première étant déjà posée.
+func editRow(row []int, want, got []rune) {
 	for i, w := range want {
 		diagonal := row[0]
 		row[0] = i + 1
@@ -149,6 +166,4 @@ func Reread(value, again string) (same, close bool) {
 			diagonal, row[j+1] = row[j+1], min(cost, row[j+1]+1, row[j]+1)
 		}
 	}
-	best := slices.Min(row)
-	return best == 0, best <= len(want)/6
 }

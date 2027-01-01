@@ -217,6 +217,20 @@ func TestALabelledSecretAndAPersonAreHiddenInAPicture(t *testing.T) {
 	if after := read(v.checked.Data); strings.Contains(after, "LEFORT") || !strings.Contains(after, "Membres") || !strings.Contains(after, "Sombre") || !strings.Contains(after, "FRANCE") {
 		t.Errorf("a name alone on its line: %q", after)
 	}
+	known, sentence := table(), body.File{Kind: "image", Data: picture("Passer Orzo Tarbek en externe", "Nuit Orzo, 42,50")}
+	check := f.check(t.Context(), "s", known)
+	if first := check(sentence); first.Data != "" {
+		t.Errorf("an unknown name in a sentence: %q", first.Tokens)
+	}
+	known.Use(mask.Record{Kind: mask.Name, Value: "Orzo Tarbek"})
+	if v := f.read(sentence, known); v.checked.Data == "" {
+		t.Error("a person of the session stayed readable in a picture")
+	} else if after := read(v.checked.Data); strings.Contains(after, "Tarbek") || !strings.Contains(after, "externe") || !strings.Contains(after, "Nuit Orzo") {
+		t.Errorf("a person of the session in a picture: %q", after)
+	}
+	if again := check(sentence); again.Data != "" {
+		t.Error("a picture already sent changed during the session")
+	}
 	for _, mockup := range [][]string{
 		{"Nom : Camille Durand", "E-mail : camille@example.com", "Mot de passe : ********", "Se connecter"},
 		{"Mon profil", "Nom : Camille Durand", "Mot de passe oublie ?", "Votre mot de passe", "hello@studio.fr"},

@@ -85,8 +85,8 @@ func (t *Table) otherSpelling(text string) string {
 			break
 		}
 		end += 1 + len(w)
-		if t.spelled.full[sameForm(Name, text[:end])] {
-			best = text[:end]
+		if v := t.bare(text[:end]); t.spelled.full[sameForm(Name, v)] {
+			best = v
 		}
 	}
 	return best
@@ -94,6 +94,27 @@ func (t *Table) otherSpelling(text string) string {
 
 func wordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '\'' || r == '’'
+}
+
+// quoted rend la longueur d'une apostrophe placée au début d'un mot, élision comprise (« d'Anne »), ou zéro.
+func quoted(word string) int {
+	for i, r := range word {
+		if r == '\'' || r == '’' {
+			return i + utf8.RuneLen(r)
+		}
+		if i > 1 {
+			break
+		}
+	}
+	return 0
+}
+
+// bare retire d'un nom l'apostrophe qui le ferme et le « 's » anglais. Le prompt système garde la lecture du début de la session.
+func (t *Table) bare(v string) string {
+	if t.system {
+		return v
+	}
+	return strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(v, "'s"), "’s"), "'’")
 }
 
 func wordEnd(s string) int {
@@ -107,7 +128,7 @@ func wordEnd(s string) int {
 func (t *Table) knownName(text string) string {
 	best := ""
 	for _, v := range t.nameIndex()[text[:wordEnd(text)]] {
-		if len(v) > len(best) && strings.HasPrefix(text, v) && wordEnd(text[len(v):]) == 0 {
+		if len(v) > len(best) && strings.HasPrefix(text, v) && (wordEnd(text[len(v):]) == 0 || !t.system && quoted(text[len(v):]) > 0) {
 			best = v
 		}
 	}
@@ -126,7 +147,7 @@ func nameGap(s string) string {
 
 // remaskNames cache un nom complet déjà vu dans une fiche, ou un prénom et un nom connus qui se suivent. Un mot seul reste lisible : « Rose » ou « Petit » n'est pas toujours quelqu'un.
 func (t *Table) remaskNames(text string) string {
-	if len(t.nameIndex()) == 0 {
+	if len(t.nameIndex()) == 0 && (t.system || len(t.mailboxes()) == 0) {
 		return text
 	}
 	var out strings.Builder
@@ -138,16 +159,24 @@ func (t *Table) remaskNames(text string) string {
 			continue
 		}
 		end := pos + wordEnd(text[pos:])
+		next := end
+		if skip := quoted(text[pos:end]); skip > 0 && !t.system {
+			next = pos + skip
+		}
 		if unicode.IsUpper(r) {
-			if v := t.otherSpelling(text[pos:]); v != "" && !t.Knows(v) {
+			v := t.otherSpelling(text[pos:])
+			if v == "" {
+				v = t.ownerOf(text[pos:])
+			}
+			if v != "" && !t.Knows(v) {
 				out.WriteString(text[done:pos])
 				out.WriteString(t.add(Name, v, Pictured))
-				done, end = pos+len(v), pos+len(v)
+				done, next = pos+len(v), pos+len(v)
 			} else if v := t.knownName(text[pos:]); v != "" {
 				stop, hidden := pos+len(v), ""
 				if gap := nameGap(text[stop:]); gap != "" {
-					if next := t.knownName(text[stop+len(gap):]); next != "" && next != v {
-						hidden, stop = t.forward[v]+gap+t.forward[next], stop+len(gap)+len(next)
+					if last := t.knownName(text[stop+len(gap):]); last != "" && last != v {
+						hidden, stop = t.forward[v]+gap+t.forward[last], stop+len(gap)+len(last)
 					}
 				}
 				if hidden == "" && strings.Contains(v, " ") {
@@ -156,11 +185,11 @@ func (t *Table) remaskNames(text string) string {
 				if hidden != "" {
 					out.WriteString(text[done:pos])
 					out.WriteString(hidden)
-					done, end = stop, stop
+					done, next = stop, stop
 				}
 			}
 		}
-		pos = end
+		pos = next
 	}
 	if done == 0 {
 		return text

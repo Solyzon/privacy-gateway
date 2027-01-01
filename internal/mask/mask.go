@@ -153,6 +153,8 @@ type Table struct {
 	replacer *strings.Replacer
 	names    map[string][]string
 	spelled  spellings
+	persons  map[string][][]string
+	boxes    map[string][]string
 	system   bool
 	fresh    []string
 
@@ -176,7 +178,7 @@ func (t *Table) keep(tok string, kind Kind, value, name string, local bool) stri
 	t.backward[tok] = value
 	t.entries[tok] = Entry{Token: tok, Kind: kind, Name: name, Local: local}
 	t.values[tok] = value
-	t.replacer, t.names = nil, nil
+	t.replacer, t.names, t.persons, t.boxes = nil, nil, nil, nil
 	return tok
 }
 
