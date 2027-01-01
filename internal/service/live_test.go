@@ -228,6 +228,23 @@ func TestLiveReplaceNeverRefuses(t *testing.T) {
 			}
 		}
 	}()
+	proxied := make(chan time.Duration, 1)
+	go func() {
+		var worst time.Duration
+		answered := time.Now()
+		for count := 0; ; count++ {
+			select {
+			case <-stop:
+				fmt.Printf("%d connexions par le proxy, attente la plus longue %s\n", count, worst)
+				proxied <- worst
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+			if s.proxyProven(5*time.Second) == nil {
+				worst, answered = max(worst, time.Since(answered)), time.Now()
+			}
+		}
+	}()
 	s.Source = filepath.Join(binaries, "two")
 	slow := slowRequest(t, s)
 	answered := make(chan string, 1)
@@ -258,6 +275,9 @@ func TestLiveReplaceNeverRefuses(t *testing.T) {
 	}
 	close(stop)
 	<-finished
+	if worst := <-proxied; worst > 500*time.Millisecond {
+		t.Error("proxy resté sans répondre pendant la mise à jour : ", worst)
+	}
 	fmt.Printf("%d requêtes, %d refusées, coupure la plus longue %s\n", total.Load(), refused.Load(), time.Duration(longest.Load()))
 	if longest.Load() > int64(100*time.Millisecond) {
 		t.Fatal("coupure trop longue")
