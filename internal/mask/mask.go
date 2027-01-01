@@ -152,6 +152,8 @@ type Table struct {
 	added    int
 	replacer *strings.Replacer
 	names    map[string][]string
+	spelled  spellings
+	system   bool
 	fresh    []string
 
 	// since est le début de la session, choices les décisions du passage en cours (messages, puis système).

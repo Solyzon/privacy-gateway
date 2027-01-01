@@ -10,6 +10,9 @@ import (
 // Passage est un morceau d'un texte, en octets.
 type Passage struct{ Start, End int }
 
+// Meets dit que deux passages se recouvrent.
+func (p Passage) Meets(q Passage) bool { return p.Start < q.End && q.Start < p.End }
+
 // Identity est ce qui fait d'un texte celui d'une pièce d'identité : sa bande codée, et les noms qu'elle donne.
 type Identity struct {
 	Band  []Passage
