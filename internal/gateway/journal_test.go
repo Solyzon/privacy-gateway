@@ -34,11 +34,19 @@ func single(t *testing.T, home string, rows int) {
 	if _, err := db.Exec(singleSchema); err != nil {
 		t.Fatal(err)
 	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
 	for i := range rows {
 		var account any = []any{first, second, nil, "pas-un-compte"}[i%4]
-		if _, err := db.Exec("insert into requests (uid, machine, at, path, status, record, account, quota_5h) values (?, 'mac', ?, '/v1/messages', 200, ?, ?, 0.4)", fmt.Sprintf("mac:%d", i), float64(1790000000+i*60), recordOf(i), account); err != nil {
+		if _, err := tx.Exec("insert into requests (uid, machine, at, path, status, record, account, quota_5h) values (?, 'mac', ?, '/v1/messages', 200, ?, ?, 0.4)", fmt.Sprintf("mac:%d", i), float64(1790000000+i*60), recordOf(i), account); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
 
