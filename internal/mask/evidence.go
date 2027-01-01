@@ -65,7 +65,9 @@ var role = func() map[string]bool {
 	out := map[string]bool{}
 	for w := range strings.FieldsSeq(`equipe team direction support info infos compta comptabilite commercial commerciale ventes sales presse press technique client clients
 		marketing recrutement facturation billing admin administration secretariat bureau studio cabinet societe association communication formation
-		logistique juridique legal securite security production`) {
+		logistique juridique legal securite security production system systeme notification notifications alert alerts alerte alertes simple email emails mail mails
+		service services account accounts compte comptes newsletter reply noreply delivery livraison order orders commande commandes update updates report reports
+		server serveur monitoring backup deploy deployment build release default user users guest help helpdesk contact contacts hello bonjour welcome`) {
 		out[w] = true
 	}
 	return out

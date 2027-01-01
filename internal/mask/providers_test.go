@@ -96,6 +96,27 @@ func TestFalsePositivesFoundInRealSessions(t *testing.T) {
 		"const token = await getToken();",
 		"secret: '…' puis password: '********'",
 		"sha256:" + strings.Repeat("0123456789abcdef", 4),
+		"[SYSTEM NOTIFICATION - NOT USER INPUT]",
+		"password: process.env.LOCAL_DB_PASSWORD!,",
+		`{"user": "LOCAL_DB_USER", "password": "LOCAL_DB_PASSWORD"}`,
+		"['SSO_CLIENT_SECRET', 'K3S_CA_BUNDLE']",
+		"{ token: '--color-blue-500' }",
+		`SIGNING_KEY = "transit/keys/accounts-signing-key-p256"`,
+		"token: \"deploy" + "@" + "pbs!ci\"",
+		`fmt.Sprintf("postgres://reef:%s` + "@" + `127.0.0.1:5432/reef")`,
+		"http://gateway:*" + "@" + "127.0.0.1:8790",
+		"docker://${ref%%:*}" + "@" + "$digest",
+		"postgres://postgres:x" + "@" + "localhost:5432",
+		"curl -s https://example.com | tail -3; date -u +%H:%M:%SZ; df -h",
+		"login gitlab-ci-token password $CI_JOB_TOKEN`),",
+		"machine git.example.org login gitlab-ci-token password $CI_JOB_TOKEN`),",
+		"CODE_HOST_SESSION_ID=local_" + "1b2c3d4e-0a1b-4c3d-8e5f-9a8b7c6d5e4f",
+		"01/01 12:05 12345678 -Users-x",
+		"s=(L-.0638541728*b)",
+		"(02:20 partage, 02:25 place B1, 02:36 règle)",
+		"1918-" + "@" + "app.get",
+		"%s.%s%d" + "@" + "mail-test.fr",
+		"2407 2777 2499 2513 2535 3244 3435 3174 3631 3842 3105 3862 2477 3653",
 	} {
 		if out, _ := maskOne(testMasker(), text); out != text {
 			t.Errorf("masked: %s -> %s", text, out)
@@ -127,6 +148,14 @@ func TestARandomKeyIsMaskedWhateverItsNameUnlessItIsPublic(t *testing.T) {
 		if out, _ := maskOne(testMasker(), text); out != text {
 			t.Errorf("masked: %s -> %s", text, out)
 		}
+	}
+}
+
+func TestTheDefaultOfAVariableKeepsTheMarkOfItsAddress(t *testing.T) {
+	address := "marie.durand" + "@" + "societe-test.fr"
+	table := testMasker().NewTable()
+	if out := table.Mask("${OWNER:-" + address + "} " + address); len(table.Entries()) != 1 {
+		t.Errorf("two marks for one address: %s", out)
 	}
 }
 

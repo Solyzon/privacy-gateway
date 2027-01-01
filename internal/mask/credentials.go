@@ -30,7 +30,7 @@ var credentialRules = []rule{
 	{kind: Secret, hints: []string{"hooks.slack.com/"}, re: regexp.MustCompile(`hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9/]{20,})`), value: 1},
 	{kind: Secret, hints: []string{"bearer"}, re: regexp.MustCompile(`(?i)\bbearer[ \t]+([A-Za-z0-9_\-.~+/]{16,}=*)`), value: 1, valid: hasDigit},
 	{kind: Secret, hints: []string{"basic"}, re: regexp.MustCompile(`(?i)\bbasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})`), value: 1, valid: basicPair},
-	{kind: Secret, hints: []string{"curl"}, re: regexp.MustCompile(`\bcurl\b(?:[^\n]|\\\n)*?[ \t](?:-u|--user)[ =]*["']?[^\s:"'$]+:([^\s"'$<{][^\s"']{3,})`), value: 1},
+	{kind: Secret, hints: []string{"curl"}, re: regexp.MustCompile(`\bcurl\b(?:[^\n]|\\\n)*?[ \t](?:-u|--user)[ =]*["']?[^\s:"'$]+:([^\s"'$<{][^\s"']{3,})`), value: 1, valid: writtenValue},
 	{kind: Secret, hints: credentialHints, re: regexp.MustCompile("(?i)(?:^|[\\s\"'`=])--?([a-z0-9_\\-]*" + credentialWord + ")=" + literal), value: 2, name: 1, valid: literalValue},
 	{kind: Secret, hints: credentialHints, re: regexp.MustCompile("(?i)(?:^|[\\s\"'`])--?([a-z0-9_\\-]*" + credentialWord + ")[ \t]+[\"']?([^\\s\"'`$<{(\\[%&|;,#=\\\\][^\\s\"'`&|;,)=\\\\]{5,})"), value: 2, name: 1, valid: randomValue},
 	{kind: Secret, hints: credentialHints, re: regexp.MustCompile("(?:^|[\\s;&|(\"'`])([A-Z0-9_]*" + envWord + ")=" + literal), value: 2, name: 1, valid: literalValue},
@@ -39,7 +39,7 @@ var credentialRules = []rule{
 }
 
 var (
-	constantName   = regexp.MustCompile(`^[A-Z]+(?:_[A-Z0-9]+)*$`)
+	constantName   = regexp.MustCompile(`^[A-Z]+(?:_[A-Z0-9]+)*$|^[A-Z]+\d{1,2}[A-Z]*(?:_[A-Z]+\d{0,2})+$`)
 	memberPath     = regexp.MustCompile(`^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$`)
 	codeExpression = regexp.MustCompile(`^[A-Za-z_][\w.]*[(\[]`)
 	filePath       = regexp.MustCompile(`^(?:~|\.{1,2})?/[\w.\-]+/`)

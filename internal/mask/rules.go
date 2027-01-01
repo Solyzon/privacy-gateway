@@ -67,7 +67,7 @@ var rules = append([]rule{
 	{kind: IBAN, digits: 2, re: regexp.MustCompile(`[A-Z]{2}\d{2}(?:[ \-\x{a0}\x{202f}]?[A-Z0-9]{4}){2,7}(?:[ \-\x{a0}\x{202f}]?[A-Z0-9]{1,3})?`), bounded: true, valid: validIBAN},
 	{kind: NIR, digits: 13, re: regexp.MustCompile(`[12]` + nirGap + `\d{2}` + nirGap + `(?:0[1-9]|1[0-2]|[2-9]\d)` + nirGap + `(?:\d{2}|2[AB])` + nirGap + `\d{3}` + nirGap + `\d{3}` + nirGap + `\d{2}`), bounded: true, valid: validNIR},
 	{kind: Card, digits: 15, re: regexp.MustCompile(`(?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|6011|65\d{2})(?:[ \-\x{a0}\x{202f}]?\d{4}){3}|3[47]\d{2}[ \-\x{a0}\x{202f}]?\d{6}[ \-\x{a0}\x{202f}]?\d{5}`), bounded: true, valid: cardNumber},
-	{kind: Email, hints: []string{"@"}, re: regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`), valid: personalEmail},
+	{kind: Email, hints: []string{"@"}, re: regexp.MustCompile(`[\p{L}\p{N}_+][\p{L}\p{N}._%+\-]*@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`), valid: personalEmail},
 	{kind: Email, hints: []string{"%40"}, re: regexp.MustCompile(`[\p{L}\p{N}._+\-]+%40[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}`), valid: func(v string) bool { return personalEmail(strings.Replace(v, "%40", "@", 1)) }},
 	{kind: Address, digits: 1, hints: streetHints, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
 	{kind: Address, digits: 6, hints: streetHints, re: regexp.MustCompile(`(?i)\b\d{1,4}(?:[ \t]?(?:bis|ter|quater))?,?[ \t]+(?:rue|avenue|av\.?|boulevard|bd|blvd|chemin|all[ée]e|impasse|place|route|quai|cours|square|passage|sentier|r[ée]sidence|lotissement|faubourg|esplanade|mont[ée]e|ruelle)[ \t]+[^\n\d;|"<>(){}=\[\]]{2,50}[,\n \t]+(?:F-)?\d{5}[ \t]+\p{L}[\p{L}'’\-]*(?:[ \-]\p{L}[\p{L}'’\-]*){0,2}`)},
@@ -106,9 +106,11 @@ func cardNumber(v string) bool {
 	return luhn(v) && (gaps == "" || len([]rune(gaps)) >= 2 && strings.Count(gaps, string([]rune(gaps)[0])) == len([]rune(gaps)))
 }
 
+var formatVerb = regexp.MustCompile(`%[sdvq]`)
+
 func personalEmail(v string) bool {
 	at := strings.LastIndexByte(v, '@')
-	if technicalMailboxes[strings.ToLower(v[:at])] {
+	if technicalMailboxes[strings.ToLower(v[:at])] || strings.HasSuffix(v[:at], "-") || formatVerb.MatchString(v[:at]) {
 		return false
 	}
 	domain := strings.ToLower(v[at+1:])
@@ -190,10 +192,26 @@ func asciiDigit(text string, i int) bool {
 	return i >= 0 && i < len(text) && text[i] >= '0' && text[i] <= '9'
 }
 
+var fourMore = regexp.MustCompile(`^ \d{4}\b`)
+
+// inSeries dit qu'un numéro de carte ou une adresse est un morceau d'autre chose : une suite de nombres à quatre chiffres, ou les minutes d'une heure.
+func inSeries(kind Kind, text string, start, end int) bool {
+	switch kind {
+	case Card:
+		return start > 4 && text[start-1] == ' ' && digitsOnly(text[start-5:start-1]) == text[start-5:start-1] && fourMore.MatchString(text[end:])
+	case Address:
+		return start > 1 && text[start-1] == ':' && asciiDigit(text, start-2)
+	}
+	return false
+}
+
 // isolated refuse une valeur prise dans un nombre plus long, décimales et dates comprises.
 func isolated(text string, start, end int) bool {
 	if start > 0 {
 		if r, _ := utf8.DecodeLastRuneInString(text[:start]); alnum(r) {
+			return false
+		}
+		if start > 1 && text[start-1] == '.' && strings.IndexByte("-+*/=(,[{", text[start-2]) >= 0 {
 			return false
 		}
 		if strings.IndexByte(".,-", text[start-1]) >= 0 && asciiDigit(text, start-2) && asciiDigit(text, start) {

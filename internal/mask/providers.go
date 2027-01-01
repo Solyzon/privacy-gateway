@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	pathPart    = `(?:[A-Za-z]+\d{0,2}|\d{1,4})(?:[\-_.](?:[A-Za-z]+\d{0,2}|\d{1,4}))*`
+	pathPart    = `(?:[A-Za-z]+\d{0,3}|\d{1,4})(?:[\-_.](?:[A-Za-z]+\d{0,3}|\d{1,4}))*`
 	sessionWord = `(?:sess(?:ion)?(?:_?id)?|sid|jwt|csrf|xsrf|remember|token|login)`
 	pemBreak    = `(?:\s|\\+[nrt]|\d+→)*`
 )
@@ -53,7 +53,7 @@ var labelledRules = []rule{
 }
 
 var (
-	template      = regexp.MustCompile(`^\\*(?:\$\$?[{(]|\$[A-Z_][A-Z0-9_]*\}*$|\{|<|%\(|\[|\d+[^\w])|[\-_]\$[A-Za-z_]+$|^[\^~]?\d+(?:\.\d+){1,3}$`)
+	template      = regexp.MustCompile(`^\\*(?:\$\$?[{(]|\$[A-Z_][A-Z0-9_]*[}\x60"'),;\]]*$|\{|<|%\(|\[|\d+[^\w])|[\-_]\$[A-Za-z_]+$|^[\^~]?\d+(?:\.\d+){1,3}$`)
 	vaultPath     = regexp.MustCompile(`^(?:` + pathPart + `/){2,}` + pathPart + `$|^(?:` + pathPart + `/)+` + pathPart + `\.[a-z]{2,5}$`)
 	fieldName     = regexp.MustCompile(`^[a-z]+(?:_[a-z]+)*[,;]$`)
 	plainMember   = regexp.MustCompile(`^[a-z_]+(?:\.[A-Za-z_]+)+$`)
@@ -62,13 +62,15 @@ var (
 	upperAndLower = regexp.MustCompile(`[a-z].*[A-Z]|[A-Z].*[a-z]`)
 	longWord      = regexp.MustCompile(`[a-z]{8}`)
 	publicKey     = regexp.MustCompile(`(?i)pub|site|anon|host|peer|widget|cache|object|file|storage|sort|partition|idempotency|foreign|primary|lookup|download`)
-	uuid          = regexp.MustCompile(`(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
-	wordScale     = regexp.MustCompile(`^(?:\d{1,4}[\-_.])*[a-z]+(?:[\-_.:/][a-z]+)*[\-_.:/]?\d{0,4}$`)
+	// reference désigne un secret sans le porter : variable d'environnement, nom de constante, variable CSS, nom de jeton Proxmox, format d'affichage.
+	reference = regexp.MustCompile(`^(?:process|import\.meta|Deno|Bun)\.env\.\w+!?$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|KEY|PWD|PASS)$|^--[a-z]+(?:-[a-z0-9]+)+$|^[\w.\-]+@(?:pam|pve|pbs)![\w\-]+$|^%[sdvqxHMSTY](?:$|\W)`)
+	uuid      = regexp.MustCompile(`(?i)^(?:local_)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$`)
+	wordScale = regexp.MustCompile(`^(?:\d{1,4}[\-_.])*[a-z]+(?:[\-_.:/][a-z]+)*[\-_.:/]?\d{0,4}$`)
 )
 
 // writtenValue écarte ce qui renvoie à un secret sans le porter : gabarit, chemin de coffre, membre d'objet, valeur déjà cachée.
 func writtenValue(v string) bool {
-	if template.MatchString(v) || fieldName.MatchString(v) || strings.Contains(v, "${") || strings.Contains(v, "$(") || strings.Contains(v, "{{") || strings.Contains(v, "***") || strings.ContainsAny(v, "•…") {
+	if template.MatchString(v) || reference.MatchString(v) || fieldName.MatchString(v) || strings.Contains(v, "${") || strings.Contains(v, "$(") || strings.Contains(v, "{{") || strings.Contains(v, "***") || strings.ContainsAny(v, "•…") {
 		return false
 	}
 	return !vaultPath.MatchString(v) && (hasDigit(v) || !plainMember.MatchString(v))
@@ -126,7 +128,7 @@ func spokenValue(v string) bool {
 
 // credentialsOf écarte le mot de passe d'une adresse qui répète le compte, comme « app:app@db » : c'est un réglage de développement.
 func credentialsOf(m []string) bool {
-	return m[1] != m[2] && !concatenated.MatchString(m[2]) && writtenValue(m[2])
+	return len(m[2]) > 2 && m[1] != m[2] && !concatenated.MatchString(m[2]) && writtenValue(m[2])
 }
 
 var sensitiveLabel = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:` + credentialWord + `|` + misspelled + `|mot de passe|mdp|clé (?:api|privée|secrète))["'\])]*$`)

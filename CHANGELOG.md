@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.3
+
+- Ce qui désigne un secret sans le porter reste lisible : `process.env.…!`, nom de constante, variable CSS, `%s` d'un modèle d'adresse, chemin de coffre, nom de jeton Proxmox.
+- « SYSTEM NOTIFICATION » ou « Simple Email » ne passent plus pour une personne quand une boîte de service porte ce nom.
+- Une suite de nombres n'est plus prise pour une carte, une décimale pour un téléphone, ni les minutes d'une heure pour une adresse.
+- Une adresse e-mail posée par défaut (`${VAR:-adresse}`) garde le même repère que partout ailleurs.
+
 ## 0.17.2
 
 - Une clé tirée au hasard est masquée derrière n'importe quel nom finissant par « key » (`FIELD_ENCRYPTION_LOCAL_KEY`, `ledger_key`…), et plus seulement derrière les noms courants. Une clé publique, de cache ou de fichier reste lisible.

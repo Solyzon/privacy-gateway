@@ -45,6 +45,8 @@ func TestAnEmailOfTheSessionProvesANameInASentence(t *testing.T) {
 		"La Direction Technique répond sur " + box("direction.technique"): "",
 		"Web Masters : " + box("webmasters"):                              "",
 		"Marie Tarbek : " + box("marietarbek"):                            "Marie Tarbek",
+		"[SYSTEM NOTIFICATION] " + box("system-notification"):             "",
+		"Simple Email Service " + box("simple-email"):                     "",
 		"Nuit Étoilée, billets : " + box("billets"):                       "",
 		"Orzo Tarbek ou Xiulan Ouyang, voir " + box("bureau.nord"):        "",
 	} {

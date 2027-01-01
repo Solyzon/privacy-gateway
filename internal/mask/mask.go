@@ -82,7 +82,7 @@ func (m *Masker) scan(text string) []Finding {
 				continue
 			}
 			value := text[start:end]
-			if r.bounded && !isolated(text, start, end) {
+			if r.bounded && !isolated(text, start, end) || inSeries(r.kind, text, start, end) {
 				continue
 			}
 			if r.valid != nil && !r.valid(value) || r.allow != nil && !r.allow(groups(text, loc)) {
