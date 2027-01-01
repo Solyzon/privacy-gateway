@@ -108,6 +108,32 @@ func TestAnUnreadableFileIsAnErrorAndTheReaderGoesOn(t *testing.T) {
 	}
 }
 
+// Une image que Vision refuse, ou un lecteur tombé, ne doit jamais laisser partir les suivantes sans lecture.
+func TestPicturesAreStillReadAfterTheReaderDied(t *testing.T) {
+	r := reader(t)
+	good := picture(t, "png", SamplePDF("Ligne lisible"))
+	pixel := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	read := func(data string) error {
+		_, _, err := r.Redact(data, false, func([]Text) Choice { return Choice{} }, nil)
+		return err
+	}
+	for range pauseAfter + 1 {
+		if read(pixel) == nil {
+			t.Fatal("a one pixel picture was read")
+		}
+	}
+	for _, when := range []string{"after refused pictures", "after a death", "after the restart"} {
+		if when == "after a death" {
+			r.cmd.Process.Kill()
+			r.cmd.Process.Wait()
+		}
+		start := time.Now()
+		if err := read(good); err != nil {
+			t.Fatalf("%s: %v after %v", when, err, time.Since(start))
+		}
+	}
+}
+
 func TestTouchLoadsTheReaderAndRestKeepsItWhileThereIsActivity(t *testing.T) {
 	r := Shared()
 	if !r.Available() {
