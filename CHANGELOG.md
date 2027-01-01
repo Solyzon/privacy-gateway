@@ -5,6 +5,12 @@
 - Sur Mac, les sessions de code ouvertes dans l'application de bureau passent par la passerelle : leurs secrets et données personnelles sont masqués comme dans le terminal.
 - L'audit signale ces sessions si elles ne passent pas par la passerelle, et un proxy déjà réglé par quelqu'un d'autre n'est jamais remplacé.
 
+## 0.15.4
+
+- Dans une image, « Claude » suivi d'un nom de famille et les prénoms composés (« Jean-Claude ») sont masqués ; « Claude Code » ou « Claude Opus » restent lisibles.
+- Un nom inconnu est masqué quand l'image le prouve : une adresse e-mail faite de ce nom, un parent du même nom, ou un nom juste au-dessus et un autre juste en dessous.
+- Sur une capture floue, un nom ou un e-mail lu à une lettre près est masqué au lieu de partir en clair.
+
 ## 0.15.3
 
 - Dans une image large, un nom écrit dans une colonne est masqué même quand la colonne voisine est proche.
@@ -16,6 +22,7 @@
 - Une coupure réseau ou DNS de moins de 5 minutes ne fait plus échouer les sessions : la requête attend, puis repart toute seule.
 - Quand seul le DNS est en panne, la passerelle passe par la dernière adresse connue.
 - Dans une image, les noms masqués sont listés dans l'ordre de lecture.
+
 ## 0.15.1
 
 - Une mise à jour ne peut plus laisser la passerelle arrêtée, même sur un Mac très chargé : si la nouvelle version ne répond pas, la précédente est remise en marche toute seule.
