@@ -127,6 +127,9 @@ func Run(e Env) []Finding {
 	ok := total < 20 || failed*100 <= total
 	add("errors", ok, "%d erreurs 400 ou 5xx sur %d requêtes de messages ou de réponses en 24 h", failed, total)
 	add("reveals", true, "valeurs remises dans des appels d'outils en 24 h : %s", reveals(e.StatusLog, e.Now.Add(-24*time.Hour)))
+	pieces, bypass := files(e.StatusLog, e.Now.Add(-24*time.Hour))
+	add("files", true, "images et PDF en 24 h, compté à chaque envoi : %s", pieces)
+	add("cleared", true, "%d requêtes en 24 h avec des valeurs en clair, dans des sessions en bypass", bypass)
 	return out
 }
 
@@ -192,6 +195,9 @@ type logLine struct {
 	Path     string         `json:"path"`
 	Status   int            `json:"status"`
 	Revealed map[string]int `json:"revealed"`
+	Files    map[string]int `json:"files"`
+	Unmasked map[string]int `json:"unmasked"`
+	Bypass   map[string]int `json:"bypass"`
 }
 
 func eachLine(path string, since time.Time, visit func(logLine)) {
@@ -226,6 +232,21 @@ func errorRate(path string, since time.Time) (total, failed int) {
 		}
 	})
 	return total, failed
+}
+
+func files(path string, since time.Time) (string, int) {
+	read, hidden, unread, bypass := 0, 0, 0, 0
+	eachLine(path, since, func(e logLine) {
+		read += e.Files["read"]
+		hidden += e.Files["hidden"]
+		for _, n := range e.Unmasked {
+			unread += n
+		}
+		if len(e.Bypass) > 0 {
+			bypass++
+		}
+	})
+	return fmt.Sprintf("%d lus dont %d noircis, %d partis sans lecture", read, hidden, unread), bypass
 }
 
 func reveals(path string, since time.Time) string {

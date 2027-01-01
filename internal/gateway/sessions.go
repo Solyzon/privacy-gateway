@@ -18,6 +18,7 @@ const (
 	sessionLimit  = 500
 	noticeMaxAge  = 7 * 24 * time.Hour
 	sessionPrefix = "masqué : "
+	bypassSuffix  = ".bypass"
 )
 
 var validSession = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -31,9 +32,16 @@ var labels = map[mask.Kind][2]string{
 	mask.Card:    {"carte bancaire", "cartes bancaires"},
 	mask.Name:    {"nom", "noms"},
 	mask.Address: {"adresse", "adresses"},
+	mask.Siren:   {"SIREN", "SIREN"},
+	mask.Siret:   {"SIRET", "SIRET"},
+	mask.VAT:     {"n° de TVA", "n° de TVA"},
+	mask.BIC:     {"BIC", "BIC"},
+	mask.Birth:   {"date de naissance", "dates de naissance"},
+	mask.ID:      {"pièce d'identité", "pièces d'identité"},
+	mask.Private: {"valeur privée", "valeurs privées"},
 }
 
-var labelOrder = []mask.Kind{mask.Secret, mask.Name, mask.Address, mask.Email, mask.Phone, mask.IBAN, mask.NIR, mask.Card}
+var labelOrder = []mask.Kind{mask.Secret, mask.Private, mask.Name, mask.Address, mask.Email, mask.Phone, mask.IBAN, mask.NIR, mask.Card, mask.Birth, mask.ID, mask.Siren, mask.Siret, mask.VAT, mask.BIC}
 
 type sessions struct {
 	mu   sync.Mutex
@@ -70,7 +78,11 @@ func describe(entries []mask.Entry) string {
 			count[e.Kind]++
 		}
 	}
-	parts := names
+	return sessionPrefix + strings.Join(append(names, describeKinds(count)...), ", ")
+}
+
+func describeKinds(count map[mask.Kind]int) []string {
+	var parts []string
 	for _, k := range labelOrder {
 		if n := count[k]; n > 0 {
 			label := labels[k][0]
@@ -80,7 +92,7 @@ func describe(entries []mask.Entry) string {
 			parts = append(parts, fmt.Sprintf("%d %s", n, label))
 		}
 	}
-	return sessionPrefix + strings.Join(parts, ", ")
+	return parts
 }
 
 func describeFiles(count map[string]int) string {
@@ -99,8 +111,23 @@ func describeFiles(count map[string]int) string {
 	return "non masqué : " + strings.Join(parts, ", ")
 }
 
+// bypass tient à jour l'avertissement de la statusline, avec ce que la dernière requête a laissé passer. Il disparaît à la première requête masquée.
+func (s *sessions) bypass(id string, passed map[mask.Kind]int, open bool, until int64) {
+	if !validSession.MatchString(id) {
+		return
+	}
+	path := filepath.Join(s.dir, id+bypassSuffix)
+	if !open {
+		os.Remove(path)
+		return
+	}
+	b, _ := json.Marshal(map[string]any{"text": strings.Join(describeKinds(passed), ", "), "until": until})
+	os.MkdirAll(s.dir, 0o700)
+	os.WriteFile(path, b, 0o600)
+}
+
 func (s *sessions) notice(id string, entries []mask.Entry, files []body.Attachment) {
-	if !validSession.MatchString(id) || (len(entries) == 0 && len(files) == 0) {
+	if !validSession.MatchString(id) || len(entries)+len(files) == 0 {
 		return
 	}
 	s.mu.Lock()

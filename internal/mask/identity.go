@@ -23,9 +23,13 @@ var identityRules = []rule{
 	{kind: Siren, digits: 9, hints: []string{"rcs"}, re: regexp.MustCompile(`\bRCS(?:[ \x{a0}]+(?:de[ \x{a0}]+)?\p{Lu}[\p{L}\-]+){0,3}[ \x{a0}]+(?:[AB][ \x{a0}]+)?(` + siren + `)`), value: 1, bounded: true, valid: luhn},
 	{kind: Siren, digits: 9, hints: []string{"rcs", "r.c.s"}, re: regexp.MustCompile(`(` + siren + `)[ \x{a0}]+(?:RCS|R\.C\.S\.)`), value: 1, bounded: true, valid: luhn},
 	{kind: BIC, hints: []string{"bic"}, re: regexp.MustCompile(`\b(?i:bic(?:[ ]?/[ ]?swift)?)` + label + `([A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)`), value: 1, bounded: true},
-	{kind: Birth, digits: 5, hints: []string{"né le", "née le", "né(e) le", "born on"}, re: regexp.MustCompile(`(?i:né|née|né\(e\)|born)[ \x{a0}](?i:le|on)[ \x{a0}]` + birthDate), value: 1, bounded: true},
-	{kind: Birth, digits: 5, hints: []string{"naissance", "birth", "dob"}, re: regexp.MustCompile(`(?i:date[_ \-]?(?:de[_ \-]?)?naissance|birth[_ \-]?da(?:te|y)|date[_ \-]?of[_ \-]?birth|\bdob)["'` + "`" + `]?[ \t\x{a0}]*[:=|][ \t\x{a0}]*["'` + "`" + `]?` + birthDate), value: 1, bounded: true},
+	{kind: Birth, digits: 5, hints: []string{"né", "born"}, re: regexp.MustCompile(`(?:^|[^\p{L}])(?i:né|née|né\(e\)|né·e|born)(?:[ \x{a0}](?:à|au|aux|en|in|at)[ \x{a0}][^\n\d:;.]{2,40}?,?)?[ \x{a0}](?i:le|on)[ \x{a0}]` + birthDate), value: 1, bounded: true, valid: livingBirth},
+	{kind: Birth, digits: 5, hints: []string{"naissance", "birth", "dob"}, re: regexp.MustCompile(`(?i:date[_ \-]?(?:de[_ \-]?)?naissance|birth[_ \-]?da(?:te|y)|date[_ \-]?of[_ \-]?birth|\bdob)["'` + "`" + `]?[ \t\x{a0}]*[:=|][ \t\x{a0}]*["'` + "`" + `]?` + birthDate), value: 1, bounded: true, valid: livingBirth},
 	{kind: ID, digits: 7, hints: []string{"passeport", "passport"}, re: regexp.MustCompile(`(?i:passe?port)(?i:[ _\-]?(?:number|num[ée]ro))?` + label + `(\d{2}[A-Z]{2}\d{5}|[A-Z]\d{8}|\d{9})`), value: 1, bounded: true},
+	{kind: ID, digits: 13, hints: []string{"fiscal", "spi"}, re: regexp.MustCompile(`(?i:(?:num[ée]ro|n°|identifiant)[ \x{a0}]fiscal|\bspi\b)` + label + `([0-3]\d(?:[ \x{a0}]?\d{2})(?:[ \x{a0}]?\d{3}){3})`), value: 1, bounded: true},
+	{kind: ID, digits: 2, hints: []string{"identité", "cni", "identity card", "permis", "driving licen"}, re: regexp.MustCompile(`(?i:carte[ \x{a0}](?:nationale[ \x{a0}])?d['’]identité|\bcni\b|identity card|permis(?:[ \x{a0}]de[ \x{a0}]conduire)?|driving licen[cs]e)` + label + `(\d{12}|\d{2}[A-Z]{2}\d{5}|[A-Z0-9]{9})`), value: 1, bounded: true, valid: hasDigit},
+	{kind: ID, digits: 3, hints: []string{"immatricul", "plaque", "license plate", "licence plate"}, re: regexp.MustCompile(`(?i:immatricul(?:ation|ée?)|plaque|licen[cs]e plate)[^\n]{0,20}?\b([A-HJ-NP-TV-Z]{2}[ \-]\d{3}[ \-][A-HJ-NP-TV-Z]{2})`), value: 1, bounded: true},
+	{kind: ID, hints: []string{"<<"}, re: regexp.MustCompile(`\b[PIACV][A-Z<][A-Z]{3}[A-Z0-9<]{5,39}<<[A-Z0-9<]*(?:\s+[A-Z0-9<]{9}\d[A-Z<]{3}\d{7}[MFX<]\d{7}[A-Z0-9<]{2,16})?`)},
 }
 
 func frenchVAT(v string) bool {
@@ -33,4 +37,14 @@ func frenchVAT(v string) bool {
 	key, _ := strconv.Atoi(d[:2])
 	number, _ := strconv.Atoi(d[2:])
 	return luhn(d[2:]) && key == (12+3*(number%97))%97
+}
+
+const oldestBirth = 1910
+
+var fourDigits = regexp.MustCompile(`\d{4}`)
+
+// livingBirth laisse lisibles les dates d'état civil ancien : un arbre généalogique ne se lit plus sans elles.
+func livingBirth(v string) bool {
+	year, err := strconv.Atoi(fourDigits.FindString(v))
+	return err == nil && year >= oldestBirth
 }

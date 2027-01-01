@@ -14,6 +14,11 @@ const (
 	literal        = "[\"']?([^\\s\"'`$<{(\\[%&|;,#\\\\][^\\s\"'`&|;,)\\\\]{5,})"
 )
 
+// misspelled sont les fautes courantes sur ces mots : le libellé y vaut encore, mais la valeur doit alors ressembler à un secret.
+const misspelled = `(?:pas+w[or]?r?d|pas+wrod|pas+wor?t|pas+ord|pa?s+word|pas+wd|mot[ _\-]?de[ _\-]?pas+e?|mot[ _\-]pas+e|sec+rett?|sercet|secert|sectet|tokken|tokn|toekn|tokenn|api[_\-]?(?:kye|kay|kee|cle|clé))`
+
+var misspelledHints = []string{"pasw", "passw", "psword", "pssword", "passord", "pasord", "mot", "secret", "seccret", "sercet", "secert", "sectet", "tokken", "tokn", "toekn", "tokenn", "api"}
+
 var credentialHints = []string{"password", "passwd", "passphrase", "secret", "token", "key", "_pwd"}
 
 var credentialRules = []rule{
@@ -44,7 +49,11 @@ var (
 func hasDigit(v string) bool { return strings.ContainsFunc(v, unicode.IsDigit) }
 
 func literalValue(v string) bool {
-	if v == "undefined" || strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
+	if fieldName.MatchString(v) {
+		return false
+	}
+	v = strings.TrimRight(v, ",;)")
+	if v == "undefined" || !writtenValue(v) || strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
 		return false
 	}
 	return !slices.ContainsFunc([]*regexp.Regexp{constantName, memberPath, codeExpression, filePath}, func(re *regexp.Regexp) bool { return re.MatchString(v) })

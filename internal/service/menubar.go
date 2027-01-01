@@ -37,6 +37,9 @@ func (s Service) menuBarApp() string {
 	return filepath.Join(s.UserHome, "Applications", menuBarName)
 }
 
+// MenuBarProgram est le programme de l'app posée, le seul qui puisse répondre à une demande de confirmation.
+func (s Service) MenuBarProgram() string { return filepath.Join(s.menuBarApp(), menuBarBinary) }
+
 func (s Service) menuBarAgent() Service {
 	s.Label = menuBarLabel
 	return s

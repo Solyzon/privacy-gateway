@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- Sur Mac, les images et les PDF sont lus sur le poste avant de partir. E-mails, téléphones, adresses, IBAN, cartes et secrets y sont cachés ; une valeur lue avec un doute reste visible. Sur une pièce d'identité, la photo est floutée et seules les rubriques imprimées restent.
+- Les noms et prénoms sont masqués dans les tableaux et les fiches qui portent des coordonnées. Montants, dates et références restent lisibles, et Claude peut toujours compter, croiser et rapprocher « DUPONT » et « Dupont ».
+- Une trentaine de clés de plus sont reconnues, ainsi que les cookies de session, les secrets cachés en base64, les mots de passe donnés dans une phrase et les libellés mal écrits comme « pasword ».
+- `privacy-gateway bypass` passe une session en clair pour 15 minutes, 1 heure ou jusqu'à sa fin, après confirmation dans la barre des menus. Mots de passe et clés restent masqués, et la statusline le signale.
+- `privacy-gateway hide` masque toujours une valeur choisie, même dans une phrase.
+
 ## 0.12.3
 
 - Sur Mac, la passerelle et son icône de la barre des menus sont signées par un certificat Apple Developer ID et vérifiées par Apple : macOS les ouvre sans avertissement.

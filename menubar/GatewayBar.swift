@@ -246,6 +246,7 @@ func moment(_ seconds: Double) -> String {
 @main
 struct GatewayBar: App {
     @StateObject private var monitor: Monitor
+    private let desk = ConsentDesk()
 
     init() {
         let arguments = CommandLine.arguments
@@ -254,6 +255,8 @@ struct GatewayBar: App {
             exit(0)
         }
         _monitor = StateObject(wrappedValue: Monitor())
+        let desk = desk
+        DispatchQueue.main.async { MainActor.assumeIsolated { desk.start() } }
     }
 
     var body: some Scene {
@@ -272,9 +275,13 @@ struct GatewayBar: App {
     }
     @MainActor private static func render(json: String, to path: String, dark: Bool, stopped: Bool) {
         NSApplication.shared.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        guard let stats = try? JSONDecoder().decode(Stats.self, from: Data(json.utf8)) else { exit(1) }
-        let panel = Panel(monitor: Monitor(preview: stats, version: stopped ? nil : "0.0.0"))
-        let view = NSHostingView(rootView: panel.background(Color(white: dark ? 0.15 : 0.96)))
+        let back = Color(white: dark ? 0.15 : 0.96)
+        let view: NSView
+        if let question = try? JSONDecoder().decode(Question.self, from: Data(json.utf8)) {
+            view = NSHostingView(rootView: ConsentView(question: question) { _, _ in }.background(back))
+        } else if let stats = try? JSONDecoder().decode(Stats.self, from: Data(json.utf8)) {
+            view = NSHostingView(rootView: Panel(monitor: Monitor(preview: stats, version: stopped ? nil : "0.0.0")).background(back))
+        } else { exit(1) }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = view
         view.layoutSubtreeIfNeeded()

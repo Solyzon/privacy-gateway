@@ -170,3 +170,22 @@ func (t *tables) Save(id string, records []mask.Record) error {
 	}
 	return nil
 }
+
+// newSession dit qu'une session n'a encore rien envoyé, d'après le journal. Dans le doute, elle est ancienne : changer sa consigne en route ferait refuser son prochain tour.
+func (g *Gateway) newSession(session string) bool {
+	if session == "" {
+		return false
+	}
+	if _, known := g.older.Load(session); known {
+		return false
+	}
+	last, done, err := LastRequests(g.cfg.Home)
+	if err == nil {
+		defer done()
+		if last(session).IsZero() {
+			return true
+		}
+	}
+	g.older.Store(session, true)
+	return false
+}

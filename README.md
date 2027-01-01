@@ -32,9 +32,13 @@ what you read     | 42 | Mme Claire Dubois | +33 6 12 34 56 78 |
 | `PHONE`   | French numbers in every usual spelling, international numbers starting with `+`, and any number under a `phone`, `tel` or `fax` key                                                                                                                                                                                                                                                       |
 | `IBAN`    | every country, mod 97 checked                                                                                                                                                                                                                                                                                                                                                             |
 | `CARD`    | Luhn checked                                                                                                                                                                                                                                                                                                                                                                              |
+| `PRIVATE` | any value given to `privacy-gateway hide`                                                                                                                                                                                                                                                                                                                                                 |
 | `NIR`     | French social security numbers, key checked                                                                                                                                                                                                                                                                                                                                               |
 
-People's names are not masked. Everything above is.
+Dates of birth, identity document, tax and plate numbers, and French company numbers are masked after
+their label. So are some thirty more token formats, session cookies and password hashes.
+
+People's names are masked where they are certain: in a table or a record that also holds an e-mail address, a phone number, or a first name and a street address. The same value always gets the same placeholder, so the model can still count, group and match rows.
 
 A placeholder is an HMAC-SHA256 of the value with a 32-byte key that never leaves the machine,
 so the same value always gives the same placeholder. The JSON body is rewritten in place, keeping
@@ -88,10 +92,28 @@ remove it. `make menubar` builds it from the sources and installs it.
 
 If the binary is gone, remove `ANTHROPIC_BASE_URL` from `env` in `~/.claude/settings.json`.
 
+## Bypass a session, or always hide a value
+
+```bash
+privacy-gateway bypass [--for 15m|1h|session]   # this Claude Code session goes out in clear, 1 hour by default
+privacy-gateway bypass off
+privacy-gateway hide <value>                    # always masked, even in a sentence
+privacy-gateway list
+privacy-gateway forget <number>
+```
+
+A bypass waits for your click in the menu bar panel (a macOS dialog without the app, the terminal on
+Linux), so a prompt injection cannot start it. Traffic still goes through the gateway: passwords, keys
+and the values given to `hide` stay masked, and every value sent in clear is counted in the log and the audit.
+
 ## Limits
 
-- Images and PDFs are sent as they are. The status line says so for each new attachment.
-- Names, an address without a number, and short passwords outside a known form stay readable.
+- On a Mac, images and PDFs are read on the machine and the values found are covered with their
+  placeholder. A value that cannot be read with certainty stays visible. On Linux, and when a file
+  cannot be read, it is sent as it is and the status line says so.
+- On a recognised identity document, the portrait is blurred and everything but the printed labels is
+  covered. Other photos of people are left as they are.
+- A name in a sentence, in an image or in a list without contact details, an address without a number, and short passwords outside a known form stay readable.
 - The model only sees the placeholder, so it cannot judge a value, for example a password's
   strength.
 - When the gateway is down, the agent fails to connect. Nothing goes out in clear.
