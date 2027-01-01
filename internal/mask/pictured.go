@@ -1,7 +1,9 @@
 package mask
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,6 +55,7 @@ func PicturedNames(text string) []Passage {
 			at = end
 		}
 	}
+	slices.SortFunc(out, func(a, b Passage) int { return cmp.Or(a.Start-b.Start, b.End-a.End) })
 	return out
 }
 
