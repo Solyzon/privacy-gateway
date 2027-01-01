@@ -134,7 +134,7 @@ func TestTextStartingLikeADataURLIsMasked(t *testing.T) {
 		if err != nil || strings.Contains(string(out), "correcthorse") {
 			t.Errorf("left in clear: %s %v", out, err)
 		}
-		if files := Attachments([]byte(in)); len(files) != 0 {
+		if files := unread(in); len(files) != 0 {
 			t.Errorf("text counted as an attachment: %+v", files)
 		}
 	}
@@ -142,7 +142,7 @@ func TestTextStartingLikeADataURLIsMasked(t *testing.T) {
 
 func TestAttachmentsAreListed(t *testing.T) {
 	in := `{"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0x"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBOR"}}]}],"input":[{"type":"input_image","image_url":"data:image/jpeg;base64,/9j/sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA"}]}`
-	got := Attachments([]byte(in))
+	got := unread(in)
 	if len(got) != 3 || got[0].Kind != "PDF" || got[1].Kind != "image" || got[2].Kind != "image" {
 		t.Fatalf("got %+v", got)
 	}

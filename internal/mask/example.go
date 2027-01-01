@@ -79,6 +79,31 @@ func examplePhone(v string) bool {
 	return d[1:3] == d[3:5] && d[3:5] == d[5:7] && d[5:7] == d[7:9]
 }
 
+// exampleCards et exampleIBANs sont les numéros d'essai publics des prestataires de paiement et des banques, présents dans les maquettes et les tests.
+var exampleCards = wordSet(`
+	4242424242424242 4000056655665556 4000000000000002 4000000000009995 4000002500003155 4000000000003220 4111111111111111 4012888888881881
+	4000000000000077 4000000000000341 5555555555554444 5200828282828210 5105105105105100 2223003122003222 378282246310005 371449635398431
+	6011111111111117 6011000990139424 4532015112830366 4970100000000014 4970100000000154
+`)
+
+var exampleIBANs = wordSet(`
+	FR7630006000011234567890189 FR1420041010050500013M02606 DE89370400440532013000 GB29NWBK60161331926819 GB82WEST12345698765432
+	BE68539007547034 ES9121000418450200051332 IT60X0542811101000000123456 NL91ABNA0417164300 CH9300762011623852957
+`)
+
+func compact(v string) string {
+	return strings.Map(func(r rune) rune {
+		if r == ' ' || r == '-' || r == '\u00a0' || r == '\u202f' {
+			return -1
+		}
+		return r
+	}, v)
+}
+
+func examplePayment(kind Kind, v string) bool {
+	return kind == Card && exampleCards[compact(v)] || kind == IBAN && exampleIBANs[compact(v)]
+}
+
 var exampleLabels = map[string]bool{"example": true, "exemple": true, "domain": true, "domaine": true, "yourdomain": true, "votredomaine": true, "test": true}
 
 var reservedSuffixes = map[string]bool{"example": true, "test": true, "invalid": true, "localhost": true}

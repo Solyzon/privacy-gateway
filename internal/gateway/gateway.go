@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Solyzon/privacy-gateway/internal/access"
@@ -73,11 +74,13 @@ func masked(r *http.Request, t target) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if t.api == responsesAPI {
-		return strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
+	if t.api == anthropicAPI && messages(r.URL.Path) {
+		return true
 	}
-	return r.URL.Path == "/v1/messages" || r.URL.Path == "/v1/messages/count_tokens"
+	return (t.api == responsesAPI || strings.HasPrefix(r.URL.Path, "/v1/")) && strings.Contains(r.Header.Get("Content-Type"), "json")
 }
+
+func messages(path string) bool { return path == "/v1/messages" || path == "/v1/messages/count_tokens" }
 
 type unmasker interface {
 	Event([]byte) []byte
@@ -93,6 +96,10 @@ type Gateway struct {
 	usage    *journal
 	sessions *sessions
 	tables   *tables
+	files    *files
+	choices  *choices
+	keepWarm atomic.Bool
+	older    sync.Map
 	canary   string
 
 	secret      string
@@ -128,7 +135,25 @@ func LoadKey(home string) ([]byte, error) {
 	return key, os.Rename(tmp, path)
 }
 
+const warmDelay = 10 * time.Second
+
 const DamagedKey = ".damaged-"
+
+// WarmUp prépare la lecture des images en arrière-plan, pour que la première image n'attende pas. Le délai laisse de côté la passerelle d'essai d'une installation, arrêtée aussitôt.
+func (g *Gateway) WarmUp(ctx context.Context) {
+	if !g.files.reader.Available() {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(warmDelay):
+	}
+	g.keepWarm.Store(true)
+	if err := g.files.reader.Warm(); err != nil {
+		fmt.Fprintln(os.Stderr, "lecture des images :", err)
+	}
+}
 
 func (g *Gateway) Maintain(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
@@ -204,6 +229,8 @@ func New(cfg Config) (*Gateway, error) {
 		usage:    usage,
 		sessions: newSessions(filepath.Join(cfg.Home, "sessions")),
 		tables:   tbl,
+		files:    newFiles(cfg.Home),
+		choices:  &choices{path: choicesPath(cfg.Home), aead: tbl.aead},
 		canary:   hex.EncodeToString(canary),
 	}
 	if cfg.Protect {
@@ -285,7 +312,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tbl := g.masker.NewTable()
-		tbl.Import(g.tables.Load(held))
+		records := g.tables.Load(held)
+		tbl.Import(records)
+		linking := len(records) == 0 && g.newSession(session)
+		if linking {
+			tbl.Link(t)
+		}
+		open, until, err := g.choices.apply(tbl, session, t)
+		if err != nil {
+			entry.Status, entry.Error = http.StatusForbidden, "choices unreadable"
+			apiError(w, entry.Status, "permission_error", "the list of values to hide is unreadable, nothing was sent: run `privacy-gateway forget --all` to start a new one")
+			return
+		}
 		if g.secret != "" {
 			tbl.Import([]mask.Record{{Kind: mask.Secret, Value: g.secret}})
 		}
@@ -297,29 +335,35 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		table = tbl
-		if tbl.Added() > 0 {
+		if g.keepWarm.Load() {
+			g.files.reader.Touch()
+		}
+		t = time.Now()
+		out, pieces := body.MaskFiles(out, g.files.check(r.Context(), held, tbl))
+		entry.FilesMs = float64(time.Since(t).Microseconds()) / 1000
+		entry.addFiles(pieces)
+		if tbl.Added() > 0 || linking {
 			if err := g.tables.Save(held, tbl.Records()); err != nil {
 				entry.Error = "table not saved"
 			}
 		}
 		entry.Masked = counts(tbl.Entries())
-		if err := g.day.add(tbl.Entries(), t); err != nil {
+		entry.addBypass(tbl.Passed())
+		if err := g.day.add(tbl.Entries(), started); err != nil {
 			entry.Error = "day count not saved"
 		}
-		attachments := body.Attachments(raw)
-		for _, f := range attachments {
-			if entry.Unmasked == nil {
-				entry.Unmasked = map[string]int{}
+		if dest.api == anthropicAPI && messages(r.URL.Path) {
+			note := body.PlaceholderNote
+			if tbl.Linked() {
+				note = body.LinkedNote
 			}
-			entry.Unmasked[f.Kind]++
-		}
-		if dest.api == anthropicAPI {
-			if noted, err := body.AddSystemNote(out, body.PlaceholderNote); err == nil {
+			if noted, err := body.AddSystemNote(out, note); err == nil {
 				out = noted
 			}
 		}
 		if dest.api == anthropicAPI && r.URL.Path == "/v1/messages" {
-			g.sessions.notice(session, tbl.Entries(), attachments)
+			g.sessions.notice(session, tbl.Entries(), pieces.Unread)
+			g.sessions.bypass(session, tbl.Passed(), open, until)
 		}
 		original = raw
 		usage.RequestBytes = len(raw)
@@ -414,60 +458,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func relayEvents(w http.ResponseWriter, r io.Reader, u unmasker, observe func([]byte)) int64 {
-	flusher, _ := w.(http.Flusher)
-	reader := bufio.NewReaderSize(r, 64<<10)
-	var event bytes.Buffer
-	var total int64
-	emit := func() {
-		observe(event.Bytes())
-		w.Write(u.Event(event.Bytes()))
-		w.Write([]byte("\n\n"))
-		event.Reset()
-		if flusher != nil {
-			flusher.Flush()
-		}
-	}
-	for {
-		line, err := reader.ReadBytes('\n')
-		total += int64(len(line))
-		trimmed := bytes.TrimRight(line, "\r\n")
-		if len(trimmed) > 0 {
-			if event.Len() > 0 {
-				event.WriteByte('\n')
-			}
-			event.Write(trimmed)
-		} else if len(line) > 0 && event.Len() > 0 {
-			emit()
-		}
-		if err != nil {
-			if event.Len() > 0 {
-				emit()
-			}
-			return total
-		}
-	}
-}
-
-func copyFlushing(w http.ResponseWriter, r io.Reader) int64 {
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 32<<10)
-	var total int64
-	for {
-		n, err := r.Read(buf)
-		total += int64(n)
-		if n > 0 {
-			w.Write(buf[:n])
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if err != nil {
-			return total
-		}
-	}
-}
-
 func counts(entries []mask.Entry) map[string]int {
 	out := map[string]int{}
 	for _, e := range entries {
@@ -487,6 +477,9 @@ type logEntry struct {
 	Masked   map[string]int `json:"masked,omitempty"`
 	Error    string         `json:"error,omitempty"`
 	Unmasked map[string]int `json:"unmasked,omitempty"`
+	Bypass   map[string]int `json:"bypass,omitempty"`
+	FilesMs  float64        `json:"files_ms,omitempty"`
+	Files    map[string]int `json:"files,omitempty"`
 	Revealed map[string]int `json:"revealed,omitempty"`
 	Shape    []string       `json:"shape,omitempty"`
 }

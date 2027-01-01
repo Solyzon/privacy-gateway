@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -16,7 +17,7 @@ const remaskMinLength = 8
 
 var (
 	Placeholder     = regexp.MustCompile(`SZ_[A-Z]+_[0-9a-f]{12}`)
-	onlyPlaceholder = regexp.MustCompile(`^` + Placeholder.String() + `$`)
+	onlyPlaceholder = regexp.MustCompile(`^[^\p{L}\p{N}]*` + Placeholder.String() + `[^\p{L}\p{N}]*$`)
 )
 
 type Finding struct {
@@ -52,6 +53,12 @@ func (m *Masker) find(text string) []Finding {
 	if found, ok := m.cache.get(text); ok {
 		return found
 	}
+	found := keep(append(m.scan(text), m.encodedFindings(text)...))
+	m.cache.put(text, found)
+	return found
+}
+
+func (m *Masker) scan(text string) []Finding {
 	var spans []Finding
 	lower, digits := strings.ToLower(text), 0
 	for i := range len(text) {
@@ -72,7 +79,7 @@ func (m *Masker) find(text string) []Finding {
 			if r.bounded && !isolated(text, start, end) {
 				continue
 			}
-			if r.valid != nil && !r.valid(value) {
+			if r.valid != nil && !r.valid(value) || r.allow != nil && !r.allow(groups(text, loc)) {
 				continue
 			}
 			f := Finding{Start: start, End: end, Kind: r.kind, Value: value}
@@ -83,9 +90,22 @@ func (m *Masker) find(text string) []Finding {
 		}
 	}
 	spans = append(spans, personalFindings(text)...)
-	spans = slices.DeleteFunc(spans, func(f Finding) bool {
-		return f.Kind == Name || onlyPlaceholder.MatchString(f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
+	return slices.DeleteFunc(spans, func(f Finding) bool {
+		return f.Kind == Name && exampleName(f.Value) || onlyPlaceholder.MatchString(f.Value) || examplePayment(f.Kind, f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
 	})
+}
+
+func groups(text string, loc []int) []string {
+	out := make([]string, len(loc)/2)
+	for i := range out {
+		if loc[2*i] >= 0 {
+			out[i] = text[loc[2*i]:loc[2*i+1]]
+		}
+	}
+	return out
+}
+
+func keep(spans []Finding) []Finding {
 	sort.SliceStable(spans, func(a, b int) bool {
 		if spans[a].Start != spans[b].Start {
 			return spans[a].Start < spans[b].Start
@@ -103,7 +123,6 @@ func (m *Masker) find(text string) []Finding {
 			end = s.End
 		}
 	}
-	m.cache.put(text, kept)
 	return kept
 }
 
@@ -112,10 +131,12 @@ type Record struct {
 	Name  string `json:"n,omitempty"`
 	Value string `json:"v"`
 	Local bool   `json:"l,omitempty"`
+	Token string `json:"t,omitempty"`
 }
 
 type Table struct {
 	m        *Masker
+	linked   bool
 	forward  map[string]string
 	backward map[string]string
 	entries  map[string]Entry
@@ -124,6 +145,13 @@ type Table struct {
 	order    []string
 	added    int
 	replacer *strings.Replacer
+	names    map[string][]string
+
+	// since est le début de la session, choices les décisions du passage en cours (messages, puis système).
+	since   int64
+	scopes  [2]*Choices
+	choices *Choices
+	passed  map[string]Kind
 }
 
 func (m *Masker) NewTable() *Table {
@@ -131,19 +159,22 @@ func (m *Masker) NewTable() *Table {
 }
 
 func (t *Table) store(kind Kind, value, name string, local bool) string {
-	tok := t.m.token(kind, value)
+	return t.keep(t.tokenFor(kind, value), kind, value, name, local)
+}
+
+func (t *Table) keep(tok string, kind Kind, value, name string, local bool) string {
 	t.forward[value] = tok
 	t.backward[tok] = value
 	t.entries[tok] = Entry{Token: tok, Kind: kind, Name: name, Local: local}
 	t.values[tok] = value
-	t.replacer = nil
+	t.replacer, t.names = nil, nil
 	return tok
 }
 
 func (t *Table) add(kind Kind, value, name string) string {
 	tok, ok := t.forward[value]
 	if !ok {
-		tok = t.store(kind, value, name, commonWord(kind, value))
+		tok = t.store(kind, value, name, kind == Name || kind == Private || commonWord(kind, value))
 		t.added++
 	}
 	if !t.used[tok] {
@@ -154,8 +185,18 @@ func (t *Table) add(kind Kind, value, name string) string {
 }
 
 func (t *Table) Import(records []Record) {
+	t.linked = t.linked || slices.ContainsFunc(records, func(r Record) bool { return r.Kind == linkedMark })
 	for _, r := range records {
-		if _, ok := t.forward[r.Value]; !ok {
+		if r.Kind == linkedMark {
+			t.since, _ = strconv.ParseInt(r.Name, 10, 64)
+			continue
+		}
+		if _, ok := t.forward[r.Value]; ok {
+			continue
+		}
+		if r.Token != "" {
+			t.keep(r.Token, r.Kind, r.Value, r.Name, r.Local)
+		} else {
 			t.store(r.Kind, r.Value, r.Name, r.Local)
 		}
 	}
@@ -165,7 +206,14 @@ func (t *Table) Records() []Record {
 	out := make([]Record, 0, len(t.values))
 	for tok, v := range t.values {
 		e := t.entries[tok]
-		out = append(out, Record{Kind: e.Kind, Name: e.Name, Value: v, Local: e.Local})
+		r := Record{Kind: e.Kind, Name: e.Name, Value: v, Local: e.Local}
+		if t.linked {
+			r.Token = tok
+		}
+		out = append(out, r)
+	}
+	if t.linked {
+		out = append(out, Record{Kind: linkedMark, Name: strconv.FormatInt(t.since, 10)})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Value < out[b].Value })
 	return out
@@ -187,7 +235,7 @@ func (t *Table) Kinds(text string) []Kind {
 }
 
 func (t *Table) Learn(text string) {
-	for _, f := range t.m.find(text) {
+	for _, f := range t.found(text) {
 		t.add(f.Kind, f.Value, f.Name)
 	}
 }
@@ -208,7 +256,7 @@ func (t *Table) known() *strings.Replacer {
 	type pair struct{ old, token string }
 	var pairs []pair
 	for v, tok := range t.forward {
-		if len(v) < remaskMinLength || t.entries[tok].Local {
+		if len(v) < remaskMinLength || t.entries[tok].Local || t.choices.shows(t.entries[tok].Kind) {
 			continue
 		}
 		pairs = append(pairs, pair{v, tok})
@@ -231,16 +279,17 @@ func (t *Table) known() *strings.Replacer {
 }
 
 func (t *Table) Mask(text string) string {
-	found := t.m.find(text)
+	found := t.found(text)
 	known := t.known()
+	rest := func(s string) string { return t.remaskNames(known.Replace(s)) }
 	var out strings.Builder
 	pos := 0
 	for _, f := range found {
-		out.WriteString(known.Replace(text[pos:f.Start]))
+		out.WriteString(rest(text[pos:f.Start]))
 		out.WriteString(t.add(f.Kind, f.Value, f.Name))
 		pos = f.End
 	}
-	out.WriteString(known.Replace(text[pos:]))
+	out.WriteString(rest(text[pos:]))
 	masked := out.String()
 	if strings.Contains(masked, "SZ_") {
 		for _, tok := range Placeholder.FindAllString(masked, -1) {
@@ -252,6 +301,63 @@ func (t *Table) Mask(text string) string {
 	}
 	return masked
 }
+
+// Span est un passage à cacher dans un texte qu'on ne peut pas réécrire, comme celui d'une image.
+type Span struct {
+	Start, End int
+	Token      string
+	Record     Record
+}
+
+// Spans rend les passages que Mask remplacerait dans ce texte, dans l'ordre, sans rien ajouter à la table : Use retient ceux qui sont cachés.
+func (t *Table) Spans(text string) []Span {
+	var out []Span
+	free := func(start, end int) bool {
+		return !slices.ContainsFunc(out, func(s Span) bool { return start < s.End && s.Start < end })
+	}
+	for _, f := range t.found(text) {
+		out = append(out, Span{f.Start, f.End, t.tokenFor(f.Kind, f.Value), Record{Kind: f.Kind, Name: f.Name, Value: f.Value}})
+	}
+	var held []string
+	for v, tok := range t.forward {
+		if len(v) >= remaskMinLength && !t.entries[tok].Local && !t.choices.shows(t.entries[tok].Kind) && strings.Contains(text, v) {
+			held = append(held, v)
+		}
+	}
+	sort.Slice(held, func(a, b int) bool {
+		if len(held[a]) != len(held[b]) {
+			return len(held[a]) > len(held[b])
+		}
+		return held[a] < held[b]
+	})
+	for _, v := range held {
+		for at := 0; ; {
+			i := strings.Index(text[at:], v)
+			if i < 0 {
+				break
+			}
+			if start := at + i; free(start, start+len(v)) {
+				e := t.entries[t.forward[v]]
+				out = append(out, Span{start, start + len(v), e.Token, Record{Kind: e.Kind, Name: e.Name, Value: v}})
+			}
+			at += i + len(v)
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Start < out[b].Start })
+	return out
+}
+
+// Knows dit qu'une valeur est déjà dans la table de la session.
+func (t *Table) Knows(value string) bool {
+	_, ok := t.forward[value]
+	return ok
+}
+
+// Use compte une valeur déjà connue comme présente dans la requête.
+func (t *Table) Use(r Record) { t.add(r.Kind, r.Value, r.Name) }
+
+// Token donne le repère d'une valeur sans l'inscrire dans la table.
+func (t *Table) Token(r Record) string { return t.tokenFor(r.Kind, r.Value) }
 
 func (t *Table) unmask(text string, encode func(string) string) string {
 	if !strings.Contains(text, "SZ_") {

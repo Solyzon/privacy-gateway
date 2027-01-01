@@ -2,11 +2,10 @@ package body
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Solyzon/privacy-gateway/internal/mask"
@@ -29,9 +28,10 @@ func JSONText(key, s string) bool {
 type node struct {
 	start, end int
 	kind       byte
-	keys       []string
+	keys       []*node
 	values     []*node
 	text       string
+	label      string
 }
 
 type parser struct {
@@ -78,7 +78,7 @@ func (p *parser) value() (*node, error) {
 			if err != nil {
 				return nil, err
 			}
-			n.keys = append(n.keys, key.text)
+			n.keys = append(n.keys, key)
 			n.values = append(n.values, val)
 			p.space()
 			if p.b[p.pos] == ',' {
@@ -136,14 +136,19 @@ func (p *parser) value() (*node, error) {
 
 func (n *node) field(key string) *node {
 	for i, k := range n.keys {
-		if k == key {
+		if k.text == key {
 			return n.values[i]
 		}
 	}
 	return nil
 }
 
-func (n *node) strings(key string, visit func(n *node, key string)) {
+var toolUses = map[string]bool{"tool_use": true, "server_tool_use": true, "mcp_tool_use": true}
+
+func (n *node) strings(key string, visit func(n *node, key string)) { n.walk(key, false, visit) }
+
+// walk visite les textes. Dans l'entrée d'un outil (tool), aucun champ n'appartient au protocole : ses clés et ses champs « id » ou « type » portent des données.
+func (n *node) walk(key string, tool bool, visit func(n *node, key string)) {
 	switch n.kind {
 	case 's':
 		if !opaqueData(n.text) {
@@ -151,18 +156,40 @@ func (n *node) strings(key string, visit func(n *node, key string)) {
 		}
 	case 'a':
 		for _, v := range n.values {
-			v.strings(key, visit)
+			v.walk(key, tool, visit)
 		}
 	case 'o':
-		if t := n.field("type"); t != nil && t.kind == 's' && opaqueTypes[t.text] {
+		kind := ""
+		if t := n.field("type"); t != nil && t.kind == 's' {
+			kind = t.text
+		}
+		if !tool && opaqueTypes[kind] {
 			return
 		}
 		for i, v := range n.values {
-			if !protectedKeys[n.keys[i]] {
-				v.strings(n.keys[i], visit)
+			k := n.keys[i]
+			if tool {
+				visit(k, "")
+				v.label = n.labelOf(k.text)
+			}
+			if tool || !protectedKeys[k.text] {
+				v.walk(k.text, tool || k.text == "input" && toolUses[kind], visit)
 			}
 		}
 	}
+}
+
+// labelOf donne le nom d'un champ : sa clé, ou ce qui le décrit à côté quand un outil remplit un formulaire ({"name": "Password", "value": …}).
+func (n *node) labelOf(key string) string {
+	if key != "value" && key != "text" {
+		return key
+	}
+	for _, k := range []string{"name", "label", "field", "element", "placeholder", "selector"} {
+		if d := n.field(k); d != nil && d.kind == 's' && mask.SensitiveLabel(d.text) {
+			return d.text
+		}
+	}
+	return key
 }
 
 var dataURL = regexp.MustCompile(`^data:(?:[A-Za-z0-9.+\-]+/[A-Za-z0-9.+\-]+)?(?:;[A-Za-z0-9.+\-_=]+)*;base64,`)
@@ -185,11 +212,11 @@ func encode(s string) []byte {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
-func rewrite(b []byte, root *node, fn func(key, text string) string) []byte {
+func rewrite(b []byte, root *node, fn func(n *node, key string) string) []byte {
 	var out bytes.Buffer
 	pos := 0
 	root.strings("", func(n *node, key string) {
-		next := fn(key, n.text)
+		next := fn(n, key)
 		if next == n.text {
 			return
 		}
@@ -215,8 +242,22 @@ func MaskWith(b []byte, table *mask.Table) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	root.strings("", func(n *node, _ string) { table.Learn(n.text) })
-	return rewrite(b, root, func(_, s string) string { return table.Mask(s) }), nil
+	turns := [2]*node{root.field("messages"), root.field("input")}
+	scope := func(n *node) {
+		table.Scope(!slices.ContainsFunc(turns[:], func(t *node) bool { return t != nil && n.start >= t.start && n.end <= t.end }))
+	}
+	root.strings("", func(n *node, _ string) {
+		scope(n)
+		table.Learn(n.text)
+	})
+	defer table.Scope(false)
+	return rewrite(b, root, func(n *node, _ string) string {
+		scope(n)
+		if token, ok := table.Field(n.label, n.text); ok {
+			return token
+		}
+		return table.Mask(n.text)
+	}), nil
 }
 
 func Rewrite(b []byte, fn func(key, text string) string) ([]byte, error) {
@@ -224,7 +265,7 @@ func Rewrite(b []byte, fn func(key, text string) string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return rewrite(b, root, fn), nil
+	return rewrite(b, root, func(n *node, key string) string { return fn(key, n.text) }), nil
 }
 
 func UnmaskResponse(b []byte, table *mask.Table) ([]byte, error) {
@@ -263,6 +304,9 @@ func SessionID(b []byte) string {
 
 const PlaceholderNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. Never guess, compare or check the real value, its length or its format, and never say the value is fake or unknown."
 
+// LinkedNote remplace PlaceholderNote dans les sessions aux repères comparables : elle dit ce que le modèle peut compter et rapprocher, et que ses commandes lisent les vraies valeurs.
+const LinkedNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. The same placeholder always stands for the same value, so count, group, join and match rows by it as you would with the value. Placeholders of one kind that share their first 8 digits are the same name, e-mail address or number written differently (case, accents, hyphens, word order, spaces). Commands and scripts read the real data, so use one whenever the value itself matters: fuzzy matching, sorting, initials, e-mail domains, ages. A browser, a fetched address and a command receive the real value, but the built-in web search runs on the provider's side and would look for the placeholder itself: when the user asks to look such a value up online, open the search page with it in a browser or fetch its address instead. Never guess the real value, its length or its format, and never say it is fake or unknown."
+
 func AddSystemNote(b []byte, note string) ([]byte, error) {
 	root, err := parse(b)
 	if err != nil || root.kind != 'o' {
@@ -296,69 +340,4 @@ func AddSystemNote(b []byte, note string) ([]byte, error) {
 		return insert(system.end-1, sep+block), nil
 	}
 	return b, nil
-}
-
-type Attachment struct {
-	Kind string
-	Hash string
-}
-
-func attachmentKind(mediaType string) string {
-	switch {
-	case mediaType == "application/pdf":
-		return "PDF"
-	case strings.HasPrefix(mediaType, "image/"):
-		return "image"
-	}
-	return "fichier"
-}
-
-func Attachments(b []byte) []Attachment {
-	if !bytes.Contains(b, []byte(`"base64"`)) && !bytes.Contains(b, []byte(`"data:`)) {
-		return nil
-	}
-	root, err := parse(b)
-	if err != nil {
-		return nil
-	}
-	var out []Attachment
-	var walk func(n *node)
-	walk = func(n *node) {
-		switch n.kind {
-		case 'a':
-			for _, v := range n.values {
-				walk(v)
-			}
-		case 'o':
-			kind, data := "", ""
-			if t := n.field("type"); t != nil && t.text == "base64" {
-				if m := n.field("media_type"); m != nil {
-					kind = attachmentKind(m.text)
-				}
-				if d := n.field("data"); d != nil {
-					data = d.text
-				}
-			}
-			for _, v := range n.values {
-				if v.kind == 's' && opaqueData(v.text) {
-					media := strings.TrimPrefix(v.text[:strings.IndexAny(v.text+";,", ";,")], "data:")
-					out = append(out, Attachment{Kind: attachmentKind(media), Hash: digest(v.text)})
-				}
-			}
-			if kind != "" {
-				out = append(out, Attachment{Kind: kind, Hash: digest(data)})
-				return
-			}
-			for _, v := range n.values {
-				walk(v)
-			}
-		}
-	}
-	walk(root)
-	return out
-}
-
-func digest(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:8])
 }

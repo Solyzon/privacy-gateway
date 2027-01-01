@@ -230,6 +230,9 @@ func TestLiveCodex(t *testing.T) {
 		"-c", "model_provider=pgw",
 		"-c", `model_providers.pgw={name="pgw",base_url="` + gw.URL + `/codex",wire_api="responses",requires_openai_auth=true}`,
 		"Lis settings.txt. Puis écris config.py qui définit DB_PASSWORD, GITLAB_TOKEN et SUPPORT_CONTACT comme constantes Python avec exactement les valeurs du fichier. Puis lance python3 -c \"import config; print(len(config.DB_PASSWORD))\" et donne le résultat."}
+	if model := os.Getenv("PGW_LIVE_CODEX_MODEL"); model != "" {
+		args = append([]string{"exec", "-m", model}, args[1:]...)
+	}
 	name := "codex"
 	if _, err := exec.LookPath("codex"); err != nil {
 		name, args = "npx", append([]string{"-y", "@openai/codex@latest"}, args...)

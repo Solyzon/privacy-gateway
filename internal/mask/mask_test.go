@@ -115,11 +115,11 @@ func TestDumpPersonalDataIsMasked(t *testing.T) {
 
 func TestProseIsMasked(t *testing.T) {
 	social := nir("2850775123456")
-	account := iban("DE", "370400440532013000")
+	account := iban("DE", "370473910532013000")
 	prose := "Mme Camille Durand (camille.durand@orange.fr, 07 00 42 17 93, +33 7 00 42 17 94) " +
-		"a pour numéro " + social + " et son compte est " + account + ". Carte 4111 1111 1111 1111."
+		"a pour numéro " + social + " et son compte est " + account + ". Carte 4111 1117 3826 4053."
 	out, _ := maskOne(testMasker(), prose)
-	for _, v := range []string{"camille.durand@orange.fr", "07 00 42 17 93", "+33 7 00 42 17 94", social, account, "4111 1111 1111 1111"} {
+	for _, v := range []string{"camille.durand@orange.fr", "07 00 42 17 93", "+33 7 00 42 17 94", social, account, "4111 1117 3826 4053"} {
 		if strings.Contains(out, v) {
 			t.Errorf("%q left in clear: %s", v, out)
 		}
