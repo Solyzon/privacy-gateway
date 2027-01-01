@@ -62,6 +62,16 @@ func (t *Table) knownName(text string) string {
 	return best
 }
 
+// nameGap rend ce qui sépare un prénom de son nom : une espace, telle quelle ou écrite dans une adresse.
+func nameGap(s string) string {
+	for _, gap := range []string{" ", "%20", "+"} {
+		if strings.HasPrefix(s, gap) {
+			return gap
+		}
+	}
+	return ""
+}
+
 // remaskNames cache un nom complet déjà vu dans une fiche, ou un prénom et un nom connus qui se suivent. Un mot seul reste lisible : « Rose » ou « Petit » n'est pas toujours quelqu'un.
 func (t *Table) remaskNames(text string) string {
 	if len(t.nameIndex()) == 0 {
@@ -79,9 +89,9 @@ func (t *Table) remaskNames(text string) string {
 		if unicode.IsUpper(r) {
 			if v := t.knownName(text[pos:]); v != "" {
 				stop, hidden := pos+len(v), ""
-				if stop < len(text) && text[stop] == ' ' {
-					if next := t.knownName(text[stop+1:]); next != "" && next != v {
-						hidden, stop = t.forward[v]+" "+t.forward[next], stop+1+len(next)
+				if gap := nameGap(text[stop:]); gap != "" {
+					if next := t.knownName(text[stop+len(gap):]); next != "" && next != v {
+						hidden, stop = t.forward[v]+gap+t.forward[next], stop+len(gap)+len(next)
 					}
 				}
 				if hidden == "" && strings.Contains(v, " ") {

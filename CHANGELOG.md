@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Dans une image, un mot de passe annoncé par son intitulé est toujours caché, même quand la lecture hésite sur un caractère. Nom et prénom le sont dès que l'image porte aussi un e-mail ou un téléphone.
+- Les noms sont reconnus dans les fiches aux intitulés longs (« Nom participant », « Last name »), les sorties MySQL et SQLite, les en-têtes d'e-mails, les carnets d'adresses, les invitations d'agenda, les virements XML et les tableaux HTML.
+- Nouveaux numéros masqués : RIB, compte bancaire, INE, RPPS, allocataire, titre de séjour, avis d'impôt, IMEI, sécurité sociale américaine, digicode et phrase de récupération d'un portefeuille. Factures, commandes, contrats et montants restent lisibles.
+- La barre des menus du Mac compte les images et les PDF où des informations ont été masquées.
+
 ## 0.13.0
 
 - Sur Mac, les images et les PDF sont lus sur le poste avant de partir. E-mails, téléphones, adresses, IBAN, cartes et secrets y sont cachés ; une valeur lue avec un doute reste visible. Sur une pièce d'identité, la photo est floutée et seules les rubriques imprimées restent.

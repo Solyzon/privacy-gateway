@@ -176,16 +176,24 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 					holder = append(holder, mask.Passage{Start: f.Start, End: f.End})
 				}
 			}
-			for _, s := range table.Spans(text.Value) {
+			spans := table.Spans(text.Value)
+			reachable := slices.ContainsFunc(spans, func(s mask.Span) bool {
+				return (s.Record.Kind == mask.Email || s.Record.Kind == mask.Phone) && certain(s.Record, text.Value[:s.Start])
+			})
+			for _, s := range spans {
 				if slices.ContainsFunc(append(band, holder...), func(p mask.Passage) bool { return s.Start < p.End && p.Start < s.End }) {
 					continue
 				}
 				before := text.Value[:s.Start]
-				sure := text.Exact || table.Knows(s.Record.Value) || certain(s.Record, before)
-				if !sure && !(s.Record.Kind == mask.Secret && mask.Unmistakable(s.Record.Value)) {
+				sure := text.Exact || table.Knows(s.Record.Value) || certain(s.Record, before) || s.Record.Kind == mask.Name && reachable
+				blind := ""
+				if s.Record.Kind == mask.Secret && mask.SensitiveLabel(strings.TrimRight(before, " \t\u00a0:=→*`\"'«")) {
+					blind = blindLabel
+				}
+				if !sure && blind == "" && !(s.Record.Kind == mask.Secret && mask.Unmistakable(s.Record.Value)) {
 					continue
 				}
-				add(s.Start, s.End, s.Token, target{record: s.Record, sure: sure, read: text.Exact})
+				add(s.Start, s.End, s.Token, target{record: s.Record, sure: sure, read: text.Exact, blind: blind})
 			}
 		}
 		return choice
@@ -199,6 +207,8 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 		case t.record.Value != "" && t.sure && strings.Contains(oneLine(again), oneLine(t.record.Value)):
 			v.values = append(v.values, t.record)
 		case t.record.Kind == mask.Secret && mask.Unmistakable(t.record.Value) && mask.Unmistakable(again):
+			note, label = blindNote, blindLabel
+		case t.blind == blindLabel:
 			note, label = blindNote, blindLabel
 		case t.blind != "":
 			return t.blind
@@ -232,6 +242,9 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 func (e *logEntry) addFiles(r body.FileReport) {
 	if r.Read > 0 {
 		e.Files = map[string]int{"read": r.Read, "hidden": r.Hidden}
+		for kind, n := range r.Kinds {
+			e.Files[kind] = n
+		}
 	}
 	for _, f := range r.Unread {
 		if e.Unmasked == nil {

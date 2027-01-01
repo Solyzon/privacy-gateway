@@ -89,7 +89,7 @@ func (m *Masker) scan(text string) []Finding {
 			spans = append(spans, f)
 		}
 	}
-	spans = append(spans, personalFindings(text)...)
+	spans = append(append(spans, personalFindings(text)...), contactFindings(text, lower)...)
 	return slices.DeleteFunc(spans, func(f Finding) bool {
 		return f.Kind == Name && exampleName(f.Value) || onlyPlaceholder.MatchString(f.Value) || examplePayment(f.Kind, f.Value) || f.Kind == Secret && exampleSecret(f.Value) || f.Kind == Phone && examplePhone(f.Value)
 	})

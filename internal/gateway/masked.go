@@ -23,7 +23,7 @@ func DayMasked(day, log string, now time.Time) (masked, visible []KindCount, med
 	for _, kind := range readDay(day, now) {
 		hidden[string(kind)]++
 	}
-	clear := map[string]map[string]int{}
+	clear, blackened := map[string]map[string]int{}, map[string]map[string]int{}
 	var durations []float64
 	keep := func(sessions map[string]map[string]int, session string, counts map[string]int) {
 		if len(counts) > 0 && sessions[session] == nil {
@@ -46,11 +46,15 @@ func DayMasked(day, log string, now time.Time) (masked, visible []KindCount, med
 				Session  string         `json:"session"`
 				MaskMS   float64        `json:"mask_ms"`
 				Unmasked map[string]int `json:"unmasked"`
+				Files    map[string]int `json:"files"`
 			}
 			if json.Unmarshal(lines.Bytes(), &e) != nil || e.Time.Before(midnight) {
 				continue
 			}
 			keep(clear, e.Session, e.Unmasked)
+			delete(e.Files, "read")
+			delete(e.Files, "hidden")
+			keep(blackened, e.Session, e.Files)
 			if e.MaskMS > 0 {
 				durations = append(durations, e.MaskMS)
 			}
@@ -61,7 +65,7 @@ func DayMasked(day, log string, now time.Time) (masked, visible []KindCount, med
 		slices.Sort(durations)
 		medianMS = durations[len(durations)/2]
 	}
-	return ranked(map[string]map[string]int{"": hidden}), ranked(clear), medianMS
+	return append(ranked(map[string]map[string]int{"": hidden}), ranked(blackened)...), ranked(clear), medianMS
 }
 
 func ranked(sessions map[string]map[string]int) []KindCount {

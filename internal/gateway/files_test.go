@@ -164,3 +164,61 @@ func TestAnIdentityDocumentHidesItsBandAndHolder(t *testing.T) {
 		t.Fatalf("after hiding: %q", after)
 	}
 }
+
+func TestALabelledSecretAndAPersonAreHiddenInAPicture(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("lecture des images sur macOS seulement")
+	}
+	f := newFiles(t.TempDir())
+	f.reader = vision.Shared()
+	if err := f.reader.Warm(); err != nil {
+		t.Fatal(err)
+	}
+	defer f.reader.Close()
+	picture := func(lines ...string) string {
+		dir := t.TempDir()
+		in, out := filepath.Join(dir, "a.pdf"), filepath.Join(dir, "a.png")
+		if err := os.WriteFile(in, vision.SamplePDF(lines...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := exec.Command("sips", "-Z", "1200", "-s", "format", "png", in, "--out", out).CombinedOutput(); err != nil {
+			t.Fatal(err, string(b))
+		}
+		raw, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(raw)
+	}
+	read := func(data string) string {
+		var all []string
+		if _, _, err := f.reader.Redact(data, false, func(texts []vision.Text) vision.Choice {
+			for _, text := range texts {
+				all = append(all, text.Value)
+			}
+			return vision.Choice{}
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(all, "\n")
+	}
+	table := func() *mask.Table { return mask.New(make([]byte, 32)).NewTable() }
+	v := f.read(body.File{Kind: "image", Data: picture("Nom : Lefort", "Prenom : Bastien", "E-mail : b.quintard"+"@orange.fr", "Mot de passe : 49uyADxk"+"OF8Lua", "Billet : Prevente", "Montant : 42,50")}, table())
+	after := read(v.checked.Data)
+	for _, hidden := range []string{"Lefort", "Bastien", "orange.fr", "49uyADxk"} {
+		if strings.Contains(after, hidden) {
+			t.Errorf("%q still readable: %q", hidden, after)
+		}
+	}
+	if !strings.Contains(after, "Prevente") || !strings.Contains(after, "42,50") || !slices.Contains(v.checked.Tokens, blindNote) {
+		t.Errorf("after hiding %q, notes %q", after, v.checked.Tokens)
+	}
+	for _, mockup := range [][]string{
+		{"Nom : Camille Durand", "E-mail : camille@example.com", "Mot de passe : ********", "Se connecter"},
+		{"Mon profil", "Nom : Camille Durand", "Mot de passe oublie ?", "Votre mot de passe", "hello@studio.fr"},
+	} {
+		if v := f.read(body.File{Kind: "image", Data: picture(mockup...)}, table()); v.checked.Data != "" {
+			t.Errorf("mockup %q touched: %q", mockup[0], v.checked.Tokens)
+		}
+	}
+}
