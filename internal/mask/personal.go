@@ -2,6 +2,7 @@ package mask
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,7 +11,7 @@ import (
 var (
 	nameColumn     = regexp.MustCompile(`^(?:(?:first|last|given|family|middle|maiden|birth|full|contact|customer|holder|cardholder|account_holder|recipient|billing|shipping|patient|employee|guest)_?name|surname|forename|pr[ée]n+o[mn]|nom_complet|nom_de_famille|nom_famille|nom(?:_de)?_naissance|nom(?:_d)?_usage|noms?_(?:et_)?pr[ée]noms?|pr[ée]noms?_(?:et_)?noms?|pr[ée]noms)$`)
 	relatedName    = regexp.MustCompile(`^(?:name|nom|display_?name)$`)
-	roleColumn     = regexp.MustCompile(`^(?:participant|responsable|titulaire|salari[ée]|[ée]l[èe]ve|[ée]tudiant|patient|adh[ée]rent|b[ée]n[ée]ficiaire|locataire|pr[ée]sident|tr[ée]sorier|secr[ée]taire|r[ée]f[ée]rent|interlocuteur)e?(?:_(?:du|de|de_la|de_l)_\p{L}+)?$`)
+	roleColumn     = regexp.MustCompile(`^(?:contact|participant|responsable|titulaire|salari[ée]|[ée]l[èe]ve|[ée]tudiant|patient|adh[ée]rent|b[ée]n[ée]ficiaire|locataire|pr[ée]sident|tr[ée]sorier|secr[ée]taire|r[ée]f[ée]rent|interlocuteur)e?(?:_(?:du|de|de_la|de_l)_\p{L}+)?$`)
 	addressColumn  = regexp.MustCompile(`^(?:(?:street|billing|shipping|postal|home|delivery|invoice|mailing|residential)_?address(?:_?line)?_?[12]?|address(?:_?line)?_?[12]?|street(?:_?(?:address|line))?_?[12]?|adresse(?:_?(?:postale|ligne))?_?[12]?|rue)$`)
 	contactColumn  = regexp.MustCompile(`(?:^|_)(?:e_?mail|mail|courriel|phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:address|number|pro|perso|personnel|personal|work|fixe|[12]))?$`)
 	phoneColumn    = regexp.MustCompile(`^(?:(?:n°|no|num|numero|numéro)_(?:de_)?)?(?:[a-z]+_)?(?:phone|mobile|t[ée]l[ée](?:ph|f)on+e?|tel|portable|gsm|fax|cell_?phone|whatsapp)(?:_(?:number|pro|perso|personnel|personal|work|fixe|mobile|portable|` + personRole + `|[12]))?$`)
@@ -40,7 +41,10 @@ var notPersonal = map[string]bool{
 
 var organizations = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:sas|sasu|sarl|eurl|sci|sa|llc|ltd|inc|gmbh|[ée]coles?|lyc[ée]e|coll[èe]ge|universit[ée]|institut|facult[ée]|school|university|college|association|asso|club|h[ôo]tel|restaurant|caf[ée]|garage|soci[ée]t[ée]|groupe|group|mairie|ville|team|service|support|agence|agency|studio|boutique)(?:$|[^\p{L}])`)
 
-var hints = []string{"name", "nom", "dress", "street", "rue", "phone", "tel", "mobile", "portable", "fax"}
+var hints = []string{"name", "nom", "dress", "street", "rue", "phone", "tel", "mobile", "portable", "fax", mailHint}
+
+// mailHint annonce un tableau à lire, jamais un champ : « contact, email » n'a aucun autre indice.
+const mailHint = "mail"
 
 var particles = map[string]bool{"de": true, "du": true, "des": true, "la": true, "le": true, "van": true, "von": true, "der": true, "di": true, "da": true, "del": true, "el": true, "al": true, "ben": true, "bin": true}
 
@@ -87,8 +91,8 @@ func columnWord(v string) bool {
 
 func personalValue(kind Kind, v string, strict bool) bool {
 	if kind == Phone {
-		if a, b, two := strings.Cut(v, " / "); two {
-			return personalValue(Phone, strings.TrimSpace(a), strict) && personalValue(Phone, strings.TrimSpace(b), strict)
+		if a, b, two := strings.Cut(v, "/"); two && len(digitsOnly(a)) >= 8 {
+			return personalValue(Phone, strings.TrimSpace(a), strict) && personalValue(Phone, strings.TrimLeft(b, "/ "), strict)
 		}
 		d := len(digitsOnly(v))
 		return d >= 8 && d <= 15 && phoneValue.MatchString(v) && !dateValue.MatchString(v) && !examplePhone(v)
@@ -408,19 +412,19 @@ func personalFindings(text string) []Finding {
 	if len(hs) == 0 {
 		return nil
 	}
-	return eachPhone(append(tableFindings(text, hs), fieldFindings(text, hs)...))
+	return eachPhone(append(tableFindings(text, hs), fieldFindings(text, slices.DeleteFunc(hs, func(h span) bool { return h.end-h.start == len(mailHint) && foldEqual(text[h.start:h.end], mailHint) }))...))
 }
 
 // eachPhone donne à chaque numéro d'une case « a / b » son propre repère, celui qu'il porte ailleurs.
 func eachPhone(found []Finding) []Finding {
 	for i := range found {
 		f := found[i]
-		first, second, two := strings.Cut(f.Value, " / ")
-		if f.Kind != Phone || !two {
+		first, second, two := strings.Cut(f.Value, "/")
+		if f.Kind != Phone || !two || len(digitsOnly(first)) < 8 {
 			continue
 		}
 		rest := f
-		rest.Value = strings.TrimSpace(second)
+		rest.Value = strings.TrimLeft(second, "/ ")
 		rest.Start = f.End - len(rest.Value)
 		found[i].Value = strings.TrimRight(first, " \t")
 		found[i].End = f.Start + len(found[i].Value)

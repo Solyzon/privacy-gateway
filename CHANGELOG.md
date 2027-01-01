@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- Le bouton « Images » de la barre des menus montre les dernières images et les derniers PDF avant et après masquage, avec un curseur pour comparer. Ils restent en mémoire, jamais sur le disque.
+- `privacy-gateway doubts` liste ce qui est resté en clair faute de certitude, sans aucune valeur, et `doubts replay` vérifie qu'une correction règle ces cas, sur ce Mac ou sur un autre par ssh.
+- Les noms d'une colonne « contact » sont masqués, même à plusieurs dans une case.
+- Codex connecté avec un compte ChatGPT passe toujours par la bonne adresse, et l'audit ne signale plus une conversation qui passe déjà par la passerelle.
+- Le premier message d'une longue session part jusqu'à quatre fois plus vite.
 ## 0.14.0
 
 - Dans une image, un mot de passe annoncé par son intitulé est toujours caché, même quand la lecture hésite sur un caractère. Nom et prénom le sont dès que l'image porte aussi un e-mail ou un téléphone.

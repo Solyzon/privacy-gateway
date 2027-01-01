@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Solyzon/privacy-gateway/internal/doubts"
 	"github.com/Solyzon/privacy-gateway/internal/gateway"
 	"github.com/Solyzon/privacy-gateway/internal/mask"
 	"github.com/Solyzon/privacy-gateway/internal/service"
@@ -57,13 +58,21 @@ func choose(svc service.Service, command string, args []string) error {
 	value := strings.TrimSpace(strings.Join(words, " "))
 	switch command {
 	case "bypass":
-		return bypass(ask, list, svc.UserHome, value, *lasts)
+		if err := bypass(ask, list, svc.UserHome, value, *lasts); err != nil || value == "off" {
+			return err
+		}
+		noteDoubt(*home, doubts.Entry{Reason: doubts.Bypass, Session: os.Getenv("CLAUDE_CODE_SESSION_ID")})
+		return nil
 	case "list":
 		return printChoices(list)
 	case "forget":
 		return forget(ask, list, value, *all)
 	}
-	return hide(list, value)
+	if err := hide(list, value); err != nil {
+		return err
+	}
+	noteDoubt(*home, doubts.Entry{Reason: doubts.Hidden, Kind: string(mask.Private), Shape: mask.Shape(value), Sample: mask.Invented(value)})
+	return nil
 }
 
 func hide(list *gateway.Choices, value string) error {

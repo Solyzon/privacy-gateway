@@ -102,10 +102,43 @@ func kinds(columns []string) ([]Kind, bool) {
 			out[i] = ""
 		} else if k := columnKey(c); out[i] == Name && (!first && relatedName.MatchString(k) || roleColumn.MatchString(k)) {
 			out[i] = fullName
+			if k == "contact" {
+				out[i] = contactName
+			}
 		}
 		any = any || out[i] != ""
 	}
 	return out, any
+}
+
+// contactCell lit une case « contact », mot que portent aussi les menus et les traductions : la ligne doit porter une vraie adresse ou un vrai numéro.
+// Un nom sans majuscule n'y compte que si l'adresse e-mail de la ligne le reprend.
+func contactCell(text string, cells []span, at int) []Finding {
+	mailbox, reachable := "", false
+	for i, c := range cells {
+		if v := text[c.start:c.end]; i != at {
+			local, _, mail := strings.Cut(v, "@")
+			if mail {
+				mailbox += " " + local
+			}
+			reachable = reachable || mail || len(digitsOnly(v)) >= 8
+		}
+	}
+	if !reachable {
+		return nil
+	}
+	var out []Finding
+	cell := cells[at]
+	v := text[cell.start:cell.end]
+	from := 0
+	for _, cut := range append(severalPeople.FindAllStringIndex(v, -1), []int{len(v), len(v)}) {
+		s := trimmed(text, span{cell.start + from, cell.start + cut[0]})
+		from = cut[1]
+		if name := text[s.start:s.end]; person(name) || strings.Contains(name, " ") && personalValue(Name, name, false) && namedAfter(name, mailbox) {
+			out = append(out, Finding{Start: s.start, End: s.end, Kind: Name, Value: name})
+		}
+	}
+	return out
 }
 
 func cellFindings(text string, cells []span, ks []Kind) []Finding {
@@ -115,6 +148,10 @@ func cellFindings(text string, cells []span, ks []Kind) []Finding {
 			continue
 		}
 		kind, v := ks[i], text[c.start:c.end]
+		if kind == contactName {
+			out = append(out, contactCell(text, cells, i)...)
+			continue
+		}
 		full := kind == fullName
 		if full {
 			if kind = Name; !strings.Contains(v, " ") {

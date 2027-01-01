@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Solyzon/privacy-gateway/internal/mask"
 )
 
 const (
@@ -59,6 +61,8 @@ type request struct {
 	PDF   bool   `json:"pdf,omitempty"`
 	Boxes []Box  `json:"boxes,omitempty"`
 	Text  *int   `json:"text,omitempty"`
+
+	Texts []string `json:"texts,omitempty"`
 }
 
 type answer struct {
@@ -67,6 +71,8 @@ type answer struct {
 	Data  string   `json:"data"`
 	Media string   `json:"media"`
 	Error string   `json:"error"`
+
+	People []mask.Person `json:"people"`
 }
 
 // Reader garde un seul processus, chargé tant que Touch signale de l'activité et arrêté après dix minutes de silence.
@@ -90,6 +96,17 @@ func New(home string) *Reader { return &Reader{dir: filepath.Join(home, "vision"
 
 // Shared pose le lecteur des tests toujours au même endroit : macOS prépare son modèle une fois par emplacement.
 func Shared() *Reader { return New(filepath.Join(os.TempDir(), "privacy-gateway-tests")) }
+
+// Beside rend un lecteur pour une commande lancée à côté de la passerelle : le sien s'il est déjà posé, sinon un autre dossier, puisque poser une version efface l'ancienne.
+func Beside(home string) *Reader {
+	r := New(home)
+	if path, _, err := r.program(); err == nil {
+		if _, err := os.Stat(path); err == nil {
+			return r
+		}
+	}
+	return New(filepath.Join(os.TempDir(), "privacy-gateway-replay"))
+}
 
 func (r *Reader) Available() bool { return len(packed) > 0 }
 
@@ -206,6 +223,20 @@ func (r *Reader) Redact(data string, pdf bool, choose func([]Text) Choice, label
 	return drawn.Data, drawn.Media, err
 }
 
+// People reconnaît les noms de personnes par le modèle de macOS, seulement si le lecteur est déjà chargé : rien n'attend cette réponse.
+func (r *Reader) People(lines []string) []mask.Person {
+	if !r.loaded.Load() {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, err := r.ask(request{Op: "people", Texts: lines}, readTimeout)
+	if err != nil {
+		return nil
+	}
+	return a.People
+}
+
 func (r *Reader) ask(q request, timeout time.Duration) (answer, error) {
 	if !r.Available() || r.paused() {
 		return answer{}, ErrUnavailable
@@ -302,19 +333,22 @@ func (r *Reader) Close() {
 	r.stop()
 }
 
-// install pose le lecteur sous l'empreinte de son contenu : macOS garde alors le modèle préparé d'une version de la passerelle à l'autre.
-func (r *Reader) install() (string, error) {
+// program rend le lecteur et son emplacement, nommé par l'empreinte de son contenu : macOS garde alors le modèle préparé d'une version de la passerelle à l'autre.
+func (r *Reader) program() (path string, content []byte, err error) {
 	zipped, err := gzip.NewReader(bytes.NewReader(packed))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	program, err := io.ReadAll(zipped)
+	content, err = io.ReadAll(zipped)
+	sum := sha256.Sum256(content)
+	return filepath.Join(r.dir, "reader-"+hex.EncodeToString(sum[:6])), content, err
+}
+
+func (r *Reader) install() (string, error) {
+	path, program, err := r.program()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(program)
-	name := "reader-" + hex.EncodeToString(sum[:6])
-	path := filepath.Join(r.dir, name)
 	if held, err := os.ReadFile(path); err == nil && bytes.Equal(held, program) {
 		return path, nil
 	}

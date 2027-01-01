@@ -1,9 +1,10 @@
-// Lit le texte et les codes-barres d'une image ou d'un PDF, puis noircit les passages que la passerelle désigne.
+// Lit le texte et les codes-barres d'une image ou d'un PDF, noircit les passages que la passerelle désigne, et reconnaît les noms de personnes d'une phrase.
 // Une demande JSON par ligne sur l'entrée, une réponse JSON par ligne sur la sortie, rien sur le disque.
 import CoreGraphics
 import CoreText
 import Foundation
 import ImageIO
+import NaturalLanguage
 import PDFKit
 import UniformTypeIdentifiers
 import Vision
@@ -16,12 +17,31 @@ let maxOutput = 3_500_000
 let jpegQuality = 0.9
 
 struct Box: Decodable { let text: Int; let start: Int; let end: Int; let label: String }
-struct Request: Decodable { let op: String; var data: String?; var pdf: Bool?; var boxes: [Box]?; var text: Int? }
-struct Answer: Encodable { var texts: [String]?; var exact: [Bool]?; var data: String?; var media: String?; var error: String? }
+struct Request: Decodable { let op: String; var data: String?; var pdf: Bool?; var boxes: [Box]?; var text: Int?; var texts: [String]? }
+struct Person: Encodable { let text: Int; let value: String; let sure: Double }
+struct Answer: Encodable { var texts: [String]?; var people: [Person]?; var exact: [Bool]?; var data: String?; var media: String?; var error: String? }
 struct Failure: Error { let reason: String }
 
 // Un texte lu sur une page, et la façon de retrouver les rectangles (0 à 1, origine en bas à gauche) d'un passage.
 struct Passage { let page: Int; let text: String; var image: CGImage?; var face = false; let rects: (Range<Int>) -> [CGRect] }
+
+func people(_ texts: [String]) -> [Person] {
+	let tagger = NLTagger(tagSchemes: [.nameType])
+	var found: [Person] = []
+	for (index, text) in texts.enumerated() {
+		tagger.string = text
+		let whole = text.startIndex..<text.endIndex
+		if let language = NLLanguageRecognizer.dominantLanguage(for: text) { tagger.setLanguage(language, range: whole) }
+		tagger.enumerateTags(in: whole, unit: .word, scheme: .nameType, options: [.omitWhitespace, .omitPunctuation, .joinNames]) { tag, range in
+			if tag == .personalName {
+				let sure = tagger.tagHypotheses(at: range.lowerBound, unit: .word, scheme: .nameType, maximumCount: 3).0[NLTag.personalName.rawValue] ?? 0
+				found.append(Person(text: index, value: String(text[range]), sure: sure))
+			}
+			return true
+		}
+	}
+	return found
+}
 
 func recognize(_ image: CGImage, page: Int, codes withCodes: Bool = true) throws -> [Passage] {
 	let words = VNRecognizeTextRequest()
@@ -315,6 +335,8 @@ struct Reader {
 				let source: Source = request.pdf == true ? try Book(data) : try Picture(data)
 				current = source
 				return Answer(texts: source.passages.map(\.text), exact: source.passages.map { $0.image == nil })
+			case "people":
+				return Answer(people: people(request.texts ?? []))
 			case "faces":
 				guard var source = current, let page = request.text.map({ source.passages[$0].page }) else { throw Failure(reason: "order") }
 				let found = try faces(source.sheet(page)).map { rect in Passage(page: page, text: "", face: true) { _ in [rect] } }

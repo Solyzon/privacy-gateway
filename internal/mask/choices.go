@@ -123,7 +123,10 @@ func (t *Table) Scope(system bool) {
 
 // found rend les passages à masquer d'un texte, décisions de l'utilisateur comprises.
 func (t *Table) found(text string) []Finding {
-	found := t.m.find(text)
+	found, fresh := t.m.lookup(text)
+	if fresh {
+		t.fresh = append(t.fresh, text)
+	}
 	if t.choices == nil {
 		return found
 	}

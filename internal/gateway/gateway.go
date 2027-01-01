@@ -98,6 +98,7 @@ type Gateway struct {
 	tables   *tables
 	files    *files
 	choices  *choices
+	watch    *watch
 	keepWarm atomic.Bool
 	older    sync.Map
 	canary   string
@@ -233,6 +234,11 @@ func New(cfg Config) (*Gateway, error) {
 		choices:  &choices{path: choicesPath(cfg.Home), aead: tbl.aead},
 		canary:   hex.EncodeToString(canary),
 	}
+	g.watch = newWatch(cfg.Home, key, cfg.Version, g.masker, g.files.reader)
+	g.files.watch = g.watch
+	if !cfg.PerUser {
+		g.files.seen = &seen{}
+	}
 	if cfg.Protect {
 		if g.secret, err = access.Ensure(cfg.Home); err != nil {
 			return nil, err
@@ -269,6 +275,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/healthz" {
 		g.health(w, r, withSecret)
+		return
+	}
+	if r.URL.Path == seenPath && withSecret && g.files.seen != nil {
+		g.files.seen.serve(w)
 		return
 	}
 	started := time.Now()
@@ -342,6 +352,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, pieces := body.MaskFiles(out, g.files.check(r.Context(), held, tbl))
 		entry.FilesMs = float64(time.Since(t).Microseconds()) / 1000
 		entry.addFiles(pieces)
+		g.watch.texts(session, tbl)
 		if tbl.Added() > 0 || linking {
 			if err := g.tables.Save(held, tbl.Records()); err != nil {
 				entry.Error = "table not saved"

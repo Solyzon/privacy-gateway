@@ -50,12 +50,18 @@ func (m *Masker) token(kind Kind, value string) string {
 }
 
 func (m *Masker) find(text string) []Finding {
-	if found, ok := m.cache.get(text); ok {
-		return found
-	}
-	found := keep(append(m.scan(text), m.encodedFindings(text)...))
-	m.cache.put(text, found)
+	found, _ := m.lookup(text)
 	return found
+}
+
+// lookup dit aussi si le texte est nouveau pour le cache.
+func (m *Masker) lookup(text string) (found []Finding, fresh bool) {
+	if found, ok := m.cache.get(text); ok {
+		return found, false
+	}
+	found = keep(append(m.scan(text), m.encodedFindings(text)...))
+	m.cache.put(text, found)
+	return found, len(text) >= cacheMinLength
 }
 
 func (m *Masker) scan(text string) []Finding {
@@ -146,6 +152,7 @@ type Table struct {
 	added    int
 	replacer *strings.Replacer
 	names    map[string][]string
+	fresh    []string
 
 	// since est le début de la session, choices les décisions du passage en cours (messages, puis système).
 	since   int64
@@ -220,6 +227,9 @@ func (t *Table) Records() []Record {
 }
 
 func (t *Table) Added() int { return t.added }
+
+// Fresh rend les textes que la passerelle lit pour la première fois depuis son démarrage.
+func (t *Table) Fresh() []string { return t.fresh }
 
 func (t *Table) Kinds(text string) []Kind {
 	if !strings.Contains(text, "SZ_") {
@@ -415,6 +425,11 @@ func (c *findCache) get(text string) ([]Finding, bool) {
 		return f, true
 	}
 	return nil, false
+}
+
+func (c *findCache) has(text string) bool {
+	_, ok := c.get(text)
+	return ok
 }
 
 func (c *findCache) put(text string, found []Finding) {

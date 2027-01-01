@@ -23,6 +23,8 @@ type verdict struct {
 	checked body.Checked
 	values  []mask.Record
 	passed  map[string]mask.Kind
+	doubts  []mask.Doubt
+	hidden  map[mask.Kind]int
 }
 
 type verdictKey = [32]byte
@@ -30,6 +32,8 @@ type verdictKey = [32]byte
 // files garde l'avis rendu sur chaque image d'une session, en mémoire seulement : la même image part avec les mêmes octets à chaque tour.
 type files struct {
 	reader *vision.Reader
+	watch  *watch
+	seen   *seen
 
 	mu       sync.Mutex
 	current  map[verdictKey]verdict
@@ -81,6 +85,8 @@ func (f *files) check(ctx context.Context, session string, table *mask.Table) fu
 			}
 			passed := table.Watch(func() { v = f.read(file, table) })
 			v.passed = passed
+			f.watch.image(session, file.Data, v.doubts)
+			f.seen.add(file, v)
 			f.put(key, v)
 		}
 		table.Pass(v.passed)
@@ -131,7 +137,7 @@ const (
 )
 
 func (f *files) read(file body.File, table *mask.Table) verdict {
-	var v verdict
+	v := verdict{hidden: map[mask.Kind]int{}}
 	type target struct {
 		record mask.Record
 		sure   bool
@@ -191,6 +197,7 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 					blind = blindLabel
 				}
 				if !sure && blind == "" && !(s.Record.Kind == mask.Secret && mask.Unmistakable(s.Record.Value)) {
+					v.doubts = append(v.doubts, mask.Doubt{Reason: mask.ImageDoubt, Kind: s.Record.Kind, Shape: mask.Shape(s.Record.Value), Sample: mask.Invented(s.Record.Value), Count: 1})
 					continue
 				}
 				add(s.Start, s.End, s.Token, target{record: s.Record, sure: sure, read: text.Exact, blind: blind})
@@ -210,11 +217,16 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 			note, label = blindNote, blindLabel
 		case t.blind == blindLabel:
 			note, label = blindNote, blindLabel
+		case t.blind == bandLabel:
+			v.hidden[mask.ID]++
+			return t.blind
 		case t.blind != "":
+			v.hidden[t.record.Kind]++
 			return t.blind
 		default:
 			return ""
 		}
+		v.hidden[t.record.Kind]++
 		if !slices.Contains(v.checked.Tokens, note) {
 			v.checked.Tokens = append(v.checked.Tokens, note)
 		}

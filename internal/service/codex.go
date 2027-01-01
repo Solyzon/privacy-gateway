@@ -32,12 +32,14 @@ func codexBlock(baseURL string) []string {
 
 func CodexBaseURL(gateway, authPath string) string {
 	var auth struct {
-		Mode string `json:"auth_mode"`
+		Mode   string           `json:"auth_mode"`
+		Key    *string          `json:"OPENAI_API_KEY"`
+		Tokens *json.RawMessage `json:"tokens"`
 	}
 	if raw, err := os.ReadFile(authPath); err == nil {
 		json.Unmarshal(raw, &auth)
 	}
-	if auth.Mode == "chatgpt" {
+	if auth.Mode == "chatgpt" || auth.Mode == "" && auth.Key == nil && auth.Tokens != nil {
 		return gateway + "/codex"
 	}
 	return gateway + "/openai/v1"

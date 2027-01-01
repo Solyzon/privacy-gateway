@@ -19,6 +19,9 @@ var (
 	civility    = regexp.MustCompile(`^(?i:m\.|mr\.?|mme|mlle|monsieur|madame|mademoiselle|mrs\.?|ms\.?|dr\.?|m)[ \x{a0}]+(?:(?i:ou)[ \x{a0}]+(?i:mme|madame)[ \x{a0}]+)?`)
 )
 
+// severalPeople sépare les personnes d'une même case : « Hugo Marchand et Inès Roy ».
+var severalPeople = regexp.MustCompile(`[ \x{a0}]+(?i:et|and|&|ou)[ \x{a0}]+|[ \x{a0}]*[,/+][ \x{a0}]*`)
+
 const recordReach = 3000
 
 // namedAfter dit que le début d'une adresse e-mail reprend le nom affiché : « Jean Dupont » pour jdupont, jamais « Google Cloud » pour no-reply.

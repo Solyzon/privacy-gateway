@@ -44,6 +44,28 @@ type Env struct {
 	LastRequest   func(session string) time.Time
 	Now           time.Time
 	ClaudeSession func(pid string) (id string, started time.Time, ok bool)
+	// CodexSessions rend les conversations que Codex a écrites depuis un moment donné, et l'heure de leur dernière ligne.
+	CodexSessions func(since time.Time) (map[string]time.Time, error)
+}
+
+// codexLag laisse à une réponse le temps de s'écrire après sa requête.
+const codexLag = 30 * time.Minute
+
+// codexUnseen compte les conversations de Codex des dernières 24 h dont la passerelle n'a pas vu passer la fin.
+func (e Env) codexUnseen() (unseen int, known bool) {
+	if e.CodexSessions == nil {
+		return 0, false
+	}
+	written, err := e.CodexSessions(e.Now.Add(-24 * time.Hour))
+	if err != nil {
+		return 0, false
+	}
+	for id, last := range written {
+		if e.LastRequest(id).Add(codexLag).Before(last) {
+			unseen++
+		}
+	}
+	return unseen, true
 }
 
 func Run(e Env) []Finding {
@@ -81,6 +103,8 @@ func Run(e Env) []Finding {
 	} else {
 		toAnthropic := set(anthropic)
 		toOpenAI := set(openai)
+		unseen, known := e.codexUnseen()
+		quietCodex := false
 		direct, apps, browsers, routed := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, c := range conns {
 			if c.PID == e.GatewayPID || c.Command == "privacy-gateway" {
@@ -92,6 +116,10 @@ func Run(e Env) []Finding {
 			}
 			if browser.MatchString(c.Command) || desktop.MatchString(c.Command) {
 				browsers[c.Command] = true
+				continue
+			}
+			if codex && known && unseen == 0 {
+				quietCodex = true
 				continue
 			}
 			label := c.Command
@@ -114,6 +142,9 @@ func Run(e Env) []Finding {
 			outside = ", 1 session de Claude Code passe par elle et garde une liaison directe hors messages (compte, télémétrie)" + outside
 		case n > 1:
 			outside = fmt.Sprintf(", %d sessions de Claude Code passent par elle et gardent une liaison directe hors messages (compte, télémétrie)%s", n, outside)
+		}
+		if quietCodex {
+			outside = ", Codex garde une liaison directe hors messages (compte, mises à jour) et toutes ses conversations de 24 h sont passées par la passerelle" + outside
 		}
 		if len(direct) == 0 {
 			add("bypass", true, "aucun agent ne parle à Anthropic ou à OpenAI sans la passerelle%s", outside)

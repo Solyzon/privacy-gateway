@@ -246,6 +246,9 @@ func MaskWith(b []byte, table *mask.Table) ([]byte, error) {
 	scope := func(n *node) {
 		table.Scope(!slices.ContainsFunc(turns[:], func(t *node) bool { return t != nil && n.start >= t.start && n.end <= t.end }))
 	}
+	var all []string
+	root.strings("", func(n *node, _ string) { all = append(all, n.text) })
+	table.Prepare(all)
 	root.strings("", func(n *node, _ string) {
 		scope(n)
 		table.Learn(n.text)
