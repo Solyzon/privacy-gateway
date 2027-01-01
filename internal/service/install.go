@@ -271,6 +271,9 @@ func (s Service) place(force bool) error {
 	if err := s.wireAccounts(); err != nil {
 		return err
 	}
+	if err := s.wireDesktop(); err != nil {
+		return fmt.Errorf("Claude Code branché, application Claude non : %w", err)
+	}
 	if err := s.wireCodex(); err != nil {
 		return fmt.Errorf("Claude Code branché, Codex non : %w", err)
 	}

@@ -45,6 +45,26 @@ func (g *Gateway) admit(r *http.Request) (clean *http.Request, secret, ok bool) 
 	return r, false, old
 }
 
+// local rend la requête à transmettre, ou nil quand la réponse est déjà donnée.
+func (g *Gateway) local(w http.ResponseWriter, r *http.Request) *http.Request {
+	if foreign(r) {
+		apiError(w, http.StatusForbidden, "permission_error", "only local tools may use this address, nothing was sent")
+		return nil
+	}
+	r, withSecret, ok := g.admit(r)
+	switch {
+	case !ok:
+		apiError(w, http.StatusForbidden, "permission_error", "this address is not the one set up for this user, nothing was sent")
+	case r.URL.Path == "/healthz":
+		g.health(w, r, withSecret)
+	case r.URL.Path == seenPath && withSecret && g.files.seen != nil:
+		g.files.seen.serve(w)
+	default:
+		return r
+	}
+	return nil
+}
+
 func (g *Gateway) health(w http.ResponseWriter, r *http.Request, withSecret bool) {
 	if !g.healthy() {
 		http.Error(w, `{"status":"canary leaked"}`, http.StatusServiceUnavailable)

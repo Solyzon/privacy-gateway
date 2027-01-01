@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- Sur Mac, les sessions de code ouvertes dans l'application de bureau passent par la passerelle : leurs secrets et données personnelles sont masqués comme dans le terminal.
+- L'audit signale ces sessions si elles ne passent pas par la passerelle, et un proxy déjà réglé par quelqu'un d'autre n'est jamais remplacé.
+
 ## 0.15.3
 
 - Dans une image large, un nom écrit dans une colonne est masqué même quand la colonne voisine est proche.

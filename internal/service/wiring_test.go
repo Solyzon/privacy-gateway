@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -34,7 +35,7 @@ func installable(t *testing.T, addr string, starts bool) Service {
 				t.Fatal(err)
 			}
 			server := &http.Server{Handler: g}
-			go server.Serve(ln)
+			go g.Serve(context.Background(), server, ln, 0)
 			t.Cleanup(func() { server.Close() })
 		}
 		return nil, nil
@@ -146,5 +147,57 @@ func TestTheOldProxyOfThisPersonKeepsItsPort(t *testing.T) {
 		if err != nil || (addr == taken) != kept {
 			t.Error(installed, addr, err)
 		}
+	}
+}
+
+func desktopEnv(t *testing.T, s Service) (proxy, ca string) {
+	t.Helper()
+	_, env, err := envOf(s.Settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text(env, ProxyKey), text(env, CAKey)
+}
+
+// Casse vue : un proxy d'entreprise écrasé, ou des réglages oubliés qui couperaient l'application après une désinstallation.
+func TestTheDesktopAppIsWiredOnlyWhenItsProxyIsFree(t *testing.T) {
+	s := installable(t, free(t), true)
+	os.MkdirAll(filepath.Join(s.UserHome, "Library", "Application Support", "Claude"), 0o700)
+	if err := s.Install(); err != nil {
+		t.Fatal(err)
+	}
+	proxy, ca := desktopEnv(t, s)
+	if used, hole := s.DesktopHole(); !used || hole != "" || proxy != s.ProxyURL() || ca != s.caPath() {
+		t.Fatal("not wired:", access.Redact(proxy), ca, hole)
+	}
+	if strings.Contains(access.Redact(proxy), access.Read(s.Home)) {
+		t.Fatal("the secret of the proxy is shown")
+	}
+	if err := s.unwireDesktop(); err != nil {
+		t.Fatal(err)
+	}
+	if proxy, ca := desktopEnv(t, s); proxy != "" || ca != "" {
+		t.Fatal("left behind:", access.Redact(proxy), ca)
+	}
+	setEnv(s.Settings(), [2]string{ProxyKey, "http://proxy.example:3128"})
+	if err := s.wireDesktop(); err != nil {
+		t.Fatal(err)
+	}
+	if proxy, ca := desktopEnv(t, s); proxy != "http://proxy.example:3128" || ca != "" {
+		t.Fatal("foreign proxy replaced:", proxy, ca)
+	}
+	if _, hole := s.DesktopHole(); hole == "" {
+		t.Fatal("foreign proxy not reported")
+	}
+}
+
+func TestAProxyThatDoesNotAnswerLeavesTheDesktopAppAlone(t *testing.T) {
+	s := installable(t, free(t), false)
+	os.MkdirAll(filepath.Join(s.UserHome, "Library", "Application Support", "Claude"), 0o700)
+	if err := s.wireDesktop(); err == nil {
+		t.Fatal("wired without a proxy")
+	}
+	if proxy, _ := desktopEnv(t, s); proxy != "" {
+		t.Fatal("wired to", access.Redact(proxy))
 	}
 }

@@ -58,9 +58,14 @@ const (
 type target struct {
 	url string
 	api int
+	// inspected marque une requête sortie d'une connexion ouverte par connect : elle ne peut viser qu'Anthropic.
+	inspected bool
 }
 
 func (g *Gateway) route(r *http.Request) target {
+	if r.TLS != nil {
+		return target{url: g.cfg.Upstream + r.URL.RequestURI(), api: anthropicAPI, inspected: true}
+	}
 	path := r.URL.Path
 	switch {
 	case path == "/codex" || strings.HasPrefix(path, "/codex/"):
@@ -77,6 +82,9 @@ func masked(r *http.Request, t target) bool {
 	}
 	if t.api == anthropicAPI && messages(r.URL.Path) {
 		return true
+	}
+	if t.inspected {
+		return strings.HasPrefix(r.URL.Path, "/v1/messages")
 	}
 	return (t.api == responsesAPI || strings.HasPrefix(r.URL.Path, "/v1/")) && strings.Contains(r.Header.Get("Content-Type"), "json")
 }
@@ -104,6 +112,7 @@ type Gateway struct {
 	older    sync.Map
 	canary   string
 
+	inspector   *inspector
 	secret      string
 	legacyUntil time.Time
 	caller      func(*http.Request) bool
@@ -250,6 +259,9 @@ func New(cfg Config) (*Gateway, error) {
 			return nil, err
 		}
 		g.legacyUntil = access.LegacyUntil(cfg.Home)
+		if g.inspector, err = newInspector(cfg.Home, cfg.Upstream, transport); err != nil {
+			return nil, err
+		}
 		if runtime.GOOS == "linux" {
 			g.caller = sameUser
 		}
@@ -270,22 +282,19 @@ func (g *Gateway) healthy() bool {
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if foreign(r) {
-		apiError(w, http.StatusForbidden, "permission_error", "only local tools may use this address, nothing was sent")
+	inspected := r.TLS != nil
+	if r.Method == http.MethodConnect && !inspected {
+		g.connect(w, r)
 		return
 	}
-	r, withSecret, ok := g.admit(r)
-	if !ok {
-		apiError(w, http.StatusForbidden, "permission_error", "this address is not the one set up for this user, nothing was sent")
+	if inspected && r.Header.Get("Upgrade") != "" {
+		g.inspector.upgrade.ServeHTTP(w, r)
 		return
 	}
-	if r.URL.Path == "/healthz" {
-		g.health(w, r, withSecret)
-		return
-	}
-	if r.URL.Path == seenPath && withSecret && g.files.seen != nil {
-		g.files.seen.serve(w)
-		return
+	if !inspected {
+		if r = g.local(w, r); r == nil {
+			return
+		}
 	}
 	started := time.Now()
 	entry := logEntry{Method: r.Method, Path: r.URL.Path}
@@ -293,7 +302,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		entry.Time = started.UTC().Format(time.RFC3339)
 		entry.Ms = time.Since(started).Milliseconds()
+		aside := inspected && !strings.HasPrefix(r.URL.Path, "/v1/messages")
+		if aside && entry.Status < http.StatusInternalServerError {
+			return
+		}
 		g.log.write(entry)
+		if aside {
+			return
+		}
 		usage.Time = started.UTC().Format(time.RFC3339Nano)
 		usage.Ms, usage.Status, usage.Session = entry.Ms, entry.Status, entry.Session
 		if usage.Error == "" {
@@ -566,26 +582,4 @@ func errorKind(raw []byte, table *mask.Table) string {
 		message = message[:160]
 	}
 	return strings.TrimSpace(e.Error.Type + " " + table.Mask(message))
-}
-
-type statusLog struct {
-	mu   sync.Mutex
-	path string
-}
-
-const logLimit = 5 << 20
-
-func (l *statusLog) write(e logEntry) {
-	line, _ := json.Marshal(e)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if info, err := os.Stat(l.path); err == nil && info.Size() > logLimit {
-		os.Rename(l.path, l.path+".1")
-	}
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	f.Write(append(line, '\n'))
 }

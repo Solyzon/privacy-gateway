@@ -23,7 +23,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.15.3"
+var version = "0.16.0"
 
 const usage = `privacy-gateway serve | install [--keep-wiring] | restart | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
 
@@ -34,6 +34,7 @@ func main() {
 	}
 	svc := service.Default()
 	svc.Version = version
+	svc.LeaveProxy()
 	var err error
 	switch os.Args[1] {
 	case "install", "restart", "update":
@@ -126,7 +127,7 @@ func serve(svc service.Service, args []string) error {
 		go dailyUpdate(ctx, svc)
 		go watchSelf(ctx, svc.Base(), 20*time.Second, 10*time.Second, func() { os.Exit(1) })
 	}
-	return gateway.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, service.Drain)
+	return g.Serve(ctx, &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}, ln, service.Drain)
 }
 
 const silentLimit = 3
@@ -241,7 +242,8 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 	return audit.Run(audit.Env{
 		WantURL:      svc.URL(),
 		Unwired:      svc.Unwired,
-		ProcessURL:   os.Getenv(service.BaseURLKey),
+		ProcessURL:   processURL(svc),
+		Desktop:      svc.DesktopHole,
 		Running:      svc.Running,
 		Healthy:      func() bool { return svc.Alive(healthLimit) },
 		Connections:  connections,
@@ -271,6 +273,14 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 			return claudeSession(svc.ClaudeDirs(), pid)
 		},
 	})
+}
+
+// processURL laisse de côté l'adresse que l'application Claude impose à ses sessions, quand son proxy est le nôtre.
+func processURL(svc service.Service) string {
+	if used, hole := svc.DesktopHole(); used && hole == "" && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop" {
+		return ""
+	}
+	return os.Getenv(service.BaseURLKey)
 }
 
 type auditRecord struct {

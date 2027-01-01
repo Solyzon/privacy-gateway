@@ -27,11 +27,14 @@ const (
 var (
 	valid   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	inPaths = regexp.MustCompile(`/[0-9a-f]{64}`)
+	inProxy = regexp.MustCompile(`:[0-9a-f]{64}@`)
 )
 
 func Valid(s string) bool { return valid.MatchString(s) }
 
-func Redact(text string) string { return inPaths.ReplaceAllString(text, "/…") }
+func Redact(text string) string {
+	return inProxy.ReplaceAllString(inPaths.ReplaceAllString(text, "/…"), ":…@")
+}
 
 func Read(home string) string {
 	raw, err := os.ReadFile(filepath.Join(home, SecretFile))

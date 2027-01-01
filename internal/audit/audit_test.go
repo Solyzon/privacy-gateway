@@ -219,3 +219,13 @@ func TestTheStateNamesTheAppInOneSentence(t *testing.T) {
 		t.Fatalf("got %q", detail)
 	}
 }
+
+func TestTheDesktopAppLeavingUnmaskedIsAHole(t *testing.T) {
+	e := healthy(t)
+	for hole, want := range map[string]string{"": "active", "proxy absent": "misconfigured"} {
+		e.Desktop = func() (bool, string) { return true, hole }
+		if state, detail := State(Run(e)); state != want {
+			t.Errorf("hole %q: %s %s", hole, state, detail)
+		}
+	}
+}

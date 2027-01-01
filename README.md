@@ -68,7 +68,11 @@ make install
 - registers a `launchd` agent on macOS or a `systemd --user` unit on Linux;
 - waits for the gateway to prove it is yours;
 - only then sets `ANTHROPIC_BASE_URL=http://127.0.0.1:8787/<secret>` (the next free port when another account holds 8787) in `~/.claude/settings.json`, and
-  points `model_provider` of `~/.codex/config.toml` at the gateway when Codex is installed.
+  points `model_provider` of `~/.codex/config.toml` at the gateway when Codex is installed;
+- on a Mac with the Claude desktop app, also sets `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` in the same file, because the app
+  forces its own API address on its Code sessions. Only `api.anthropic.com` is opened, with a certificate authority created
+  on your Mac, limited to that name and never added to the keychain. Any other host goes through unread. A proxy or
+  certificate you already set is left alone, and `audit` reports it.
 
 Restart your open Claude Code sessions so they pick up the new setting.
 
@@ -94,7 +98,7 @@ restarts the gateway when it stops answering. It comes from the signed release o
 version, and the daily update keeps it current. `privacy-gateway menubar remove` and `uninstall`
 remove it. `make menubar` builds it from the sources and installs it.
 
-If the binary is gone, remove `ANTHROPIC_BASE_URL` from `env` in `~/.claude/settings.json`.
+If the binary is gone, remove `ANTHROPIC_BASE_URL`, `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` from `env` in `~/.claude/settings.json`.
 
 ## Bypass a session, or always hide a value
 

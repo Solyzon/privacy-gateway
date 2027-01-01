@@ -143,6 +143,9 @@ func (s Service) Uninstall() error {
 	if err := s.unwireAccounts(); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
+	if err := s.unwireDesktop(); err != nil {
+		return fmt.Errorf("application Claude : %w", err)
+	}
 	if err := UnsetCodex(s.CodexConfig()); err != nil {
 		return fmt.Errorf("codex: %w", err)
 	}

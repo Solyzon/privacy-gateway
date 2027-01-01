@@ -29,15 +29,17 @@ type Conn struct {
 }
 
 type Env struct {
-	WantURL       string
-	Unwired       func() []string
-	ProcessURL    string
-	Running       func() (bool, string)
-	Healthy       func() bool
-	Connections   func() ([]Conn, error)
-	AnthropicIPs  func() ([]string, error)
-	OpenAIIPs     func() ([]string, error)
-	Codex         func() (used bool, provider string)
+	WantURL      string
+	Unwired      func() []string
+	ProcessURL   string
+	Running      func() (bool, string)
+	Healthy      func() bool
+	Connections  func() ([]Conn, error)
+	AnthropicIPs func() ([]string, error)
+	OpenAIIPs    func() ([]string, error)
+	Codex        func() (used bool, provider string)
+	// Desktop dit si l'application Claude est là, et ce qui l'empêche de passer par la passerelle.
+	Desktop       func() (used bool, hole string)
 	GatewayPID    string
 	StatusLog     string
 	DamagedKeys   []string
@@ -95,6 +97,16 @@ func Run(e Env) []Finding {
 		add("codex", provider == "privacy-gateway", "model_provider de ~/.codex/config.toml : %q, \"privacy-gateway\" attendu", provider)
 	}
 
+	if e.Desktop != nil {
+		if used, hole := e.Desktop(); used {
+			detail := "les sessions Code de l'application Claude passent par la passerelle, ses conversations hors de l'onglet Code restent hors périmètre"
+			if hole != "" {
+				detail = "les sessions Code de l'application Claude partent sans masquage : " + hole
+			}
+			add("desktop", hole == "", "%s", detail)
+		}
+	}
+
 	anthropic, err := e.AnthropicIPs()
 	openai, err2 := e.OpenAIIPs()
 	conns, err3 := e.Connections()
@@ -135,7 +147,7 @@ func Run(e Env) []Finding {
 		}
 		outside := ""
 		if len(browsers) > 0 {
-			outside = ", navigateur ou application de bureau hors périmètre : " + strings.Join(sorted(browsers), ", ")
+			outside = ", navigateur ou conversations de l'application hors périmètre : " + strings.Join(sorted(browsers), ", ")
 		}
 		switch n := len(routed); {
 		case n == 1:
@@ -176,7 +188,7 @@ var states = []struct {
 }{
 	{"stopped", []string{"service", "healthz"}},
 	{"bypassed", []string{"bypass"}},
-	{"misconfigured", []string{"settings", "shell", "codex", "key"}},
+	{"misconfigured", []string{"settings", "shell", "desktop", "codex", "key"}},
 }
 
 func State(findings []Finding) (state, detail string) {

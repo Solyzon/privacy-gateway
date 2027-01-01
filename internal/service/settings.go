@@ -125,42 +125,41 @@ func writeSettings(path string, pairs []pair) error {
 	return os.Rename(tmp.Name(), real)
 }
 
-func BaseURL(path string) (string, error) {
-	pairs, err := readSettings(path)
-	if err != nil {
-		return "", err
+func envOf(path string) (settings, env []pair, err error) {
+	if settings, err = readSettings(path); err != nil {
+		return nil, nil, err
 	}
-	envRaw, ok := lookup(pairs, "env")
-	if !ok {
-		return "", nil
+	if raw, ok := lookup(settings, "env"); ok {
+		env, err = object(raw)
 	}
-	env, err := object(envRaw)
-	if err != nil {
-		return "", err
-	}
-	raw, ok := lookup(env, BaseURLKey)
-	if !ok {
-		return "", nil
-	}
-	var url string
-	json.Unmarshal(raw, &url)
-	return url, nil
+	return settings, env, err
 }
 
-func SetBaseURL(path, url string) error {
-	pairs, err := readSettings(path)
+func text(env []pair, key string) string {
+	var value string
+	if raw, ok := lookup(env, key); ok {
+		json.Unmarshal(raw, &value)
+	}
+	return value
+}
+
+func BaseURL(path string) (string, error) {
+	_, env, err := envOf(path)
+	return text(env, BaseURLKey), err
+}
+
+func SetBaseURL(path, url string) error { return setEnv(path, [2]string{BaseURLKey, url}) }
+
+func setEnv(path string, values ...[2]string) error {
+	settings, env, err := envOf(path)
 	if err != nil {
 		return err
 	}
-	var env []pair
-	if raw, ok := lookup(pairs, "env"); ok {
-		if env, err = object(raw); err != nil {
-			return err
-		}
+	for _, v := range values {
+		raw, _ := json.Marshal(v[1])
+		env = set(env, v[0], raw)
 	}
-	value, _ := json.Marshal(url)
-	env = set(env, BaseURLKey, value)
-	return writeSettings(path, set(pairs, "env", encodeObject(env)))
+	return writeSettings(path, set(settings, "env", encodeObject(env)))
 }
 
 func UnsetBaseURL(path, url string) error {
@@ -168,14 +167,21 @@ func UnsetBaseURL(path, url string) error {
 	if err != nil || current != url {
 		return err
 	}
-	pairs, _ := readSettings(path)
-	raw, _ := lookup(pairs, "env")
-	env, _ := object(raw)
-	env = without(env, BaseURLKey)
-	if len(env) == 0 {
-		pairs = without(pairs, "env")
-	} else {
-		pairs = set(pairs, "env", encodeObject(env))
+	return unsetEnv(path, BaseURLKey)
+}
+
+func unsetEnv(path string, keys ...string) error {
+	settings, env, err := envOf(path)
+	if err != nil {
+		return err
 	}
-	return writeSettings(path, pairs)
+	for _, key := range keys {
+		env = without(env, key)
+	}
+	if len(env) == 0 {
+		settings = without(settings, "env")
+	} else {
+		settings = set(settings, "env", encodeObject(env))
+	}
+	return writeSettings(path, settings)
 }
