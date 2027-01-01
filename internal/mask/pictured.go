@@ -12,6 +12,9 @@ import (
 // cellGap sépare deux cases d'une même ligne lue dans une image.
 var cellGap = regexp.MustCompile(` {2,}|\t+| [|•·–] `)
 
+// saint ouvre le nom d'une commune (« Saint-Jean de Braye »).
+var saint = regexp.MustCompile(`(?i)^sainte?-`)
+
 // ordinary sont les prénoms qui sont aussi des mots de titre, et les mots qui suivent un prénom sans être un nom de famille.
 var ordinary = func() map[string]bool {
 	out := map[string]bool{}
@@ -37,16 +40,9 @@ var ordinary = func() map[string]bool {
 	return out
 }()
 
-// PicturedNames rend les noms complets écrits seuls dans leur case, avec un prénom connu en tête ou après un nom en capitales (liste de membres, en-tête de conversation, fiche), puis les mêmes noms ailleurs dans le texte.
+// PicturedNames rend les noms complets écrits seuls dans leur case (liste de membres, en-tête de conversation, fiche) et prouvés par un prénom connu ou par le reste de l'image, puis les mêmes noms ailleurs dans le texte.
 func PicturedNames(text string) []Passage {
-	names := map[string]bool{}
-	for _, l := range lines(text) {
-		for _, cell := range cellGap.Split(text[l.start:l.end], -1) {
-			if v := afterInitials(strings.TrimSpace(cell)); FullName(v) {
-				names[v] = true
-			}
-		}
-	}
+	names := provenNames(text)
 	var out []Passage
 	for v := range names {
 		for at := 0; ; {
@@ -90,6 +86,9 @@ func FullName(v string) bool {
 	if len(words) < 2 || len(words) > 4 || !person(v) || exampleName(v) {
 		return false
 	}
+	if saint.MatchString(words[0]) {
+		return false
+	}
 	plain := false
 	for i, w := range words {
 		if !particles[strings.ToLower(w)] && utf8.RuneCountInString(w) < 3 || strings.ContainsFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !strings.ContainsRune("-'’", r) }) {
@@ -106,6 +105,9 @@ func FullName(v string) bool {
 		}
 	}
 	first, last := words[0], words[len(words)-1]
+	if claude(first, last) || capitals(first) && claude(last, first) {
+		return true
+	}
 	if capitals(first) == capitals(last) {
 		return !plain && (firstName(first) || capitals(first) && firstName(last))
 	}
@@ -113,3 +115,18 @@ func FullName(v string) bool {
 }
 
 func capitals(w string) bool { return !strings.ContainsFunc(w, unicode.IsLower) }
+
+// claude dit qu'une valeur est « Claude » et un nom de famille courant, et non l'outil du même nom et une de ses fonctions.
+func claude(first, last string) bool {
+	return sameForm(Name, first) == "claude" && surnames()[sameForm(Name, last)]
+}
+
+// familyName est le mot en capitales placé devant un prénom, sinon le dernier mot.
+func familyName(v string) string {
+	words := strings.Fields(v)
+	first, last := words[0], words[len(words)-1]
+	if capitals(first) && !capitals(last) {
+		last = first
+	}
+	return sameForm(Name, last)
+}

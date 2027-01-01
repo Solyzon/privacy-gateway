@@ -130,6 +130,9 @@ const (
 	blindLabel = "SECRET"
 	blindNote  = "a secret without placeholder, to ask for as text if it is needed"
 
+	emailLabel = "EMAIL"
+	doubtNote  = "a name or an e-mail without placeholder, its spelling being unsure in the picture"
+
 	bandLabel    = "MRZ"
 	holderLabel  = "NAME"
 	valueLabel   = "HIDDEN"
@@ -219,9 +222,16 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 			again = letters(again)
 		}
 		note, label := box.Label, box.Label
+		same, close := mask.Reread(t.record.Value, again)
 		switch {
 		case t.record.Value != "" && t.sure && strings.Contains(oneLine(again), oneLine(t.record.Value)):
 			v.values = append(v.values, t.record)
+		case t.sure && t.blind == "" && t.record.Kind == mask.Name && same:
+			v.values = append(v.values, t.record)
+		case t.sure && t.blind == "" && t.record.Kind == mask.Name && close:
+			note, label = doubtNote, holderLabel
+		case t.sure && t.blind == "" && t.record.Kind == mask.Email && close:
+			note, label = doubtNote, emailLabel
 		case t.record.Kind == mask.Secret && mask.Unmistakable(t.record.Value) && mask.Unmistakable(again):
 			note, label = blindNote, blindLabel
 		case t.blind == blindLabel:

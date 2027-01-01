@@ -44,13 +44,21 @@ const (
 //go:embed firstnames/names.txt
 var firstNameList string
 
-var firstNames = sync.OnceValue(func() map[string]bool {
+//go:embed surnames/names.txt
+var surnameList string
+
+var (
+	firstNames = sync.OnceValue(func() map[string]bool { return nameForms(firstNameList) })
+	surnames   = sync.OnceValue(func() map[string]bool { return nameForms(surnameList) })
+)
+
+func nameForms(list string) map[string]bool {
 	out := map[string]bool{}
-	for n := range strings.Lines(firstNameList) {
-		out[strings.TrimSpace(n)] = true
+	for n := range strings.Lines(list) {
+		out[sameForm(Name, strings.TrimSpace(n))] = true
 	}
 	return out
-})
+}
 
 func firstName(v string) bool {
 	return slices.ContainsFunc(strings.Fields(v), func(w string) bool { return firstNames()[sameForm(Name, w)] })
