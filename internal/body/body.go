@@ -310,10 +310,14 @@ const PlaceholderNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeh
 // LinkedNote remplace PlaceholderNote dans les sessions aux repères comparables : elle dit ce que le modèle peut compter et rapprocher, et que ses commandes lisent les vraies valeurs.
 const LinkedNote = "Values shaped like SZ_<KIND>_<12 hex digits> are placeholders set by a local privacy gateway for secrets or personal data you cannot see. Use them exactly as written in code, commands and answers: the real value replaces them before any tool runs and before the user reads your answer. The same placeholder always stands for the same value, so count, group, join and match rows by it as you would with the value. Placeholders of one kind that share their first 8 digits are the same name, e-mail address or number written differently (case, accents, hyphens, word order, spaces). Commands and scripts read the real data, so use one whenever the value itself matters: fuzzy matching, sorting, initials, e-mail domains, ages. A browser, a fetched address and a command receive the real value, but the built-in web search runs on the provider's side and would look for the placeholder itself: when the user asks to look such a value up online, open the search page with it in a browser or fetch its address instead. Never guess the real value, its length or its format, and never say it is fake or unknown."
 
+// AddSystemNote ajoute la note au message système, sauf à la reprise abrégée d'un fil : le fournisseur la garde depuis la création du fil et refuse un système différent.
 func AddSystemNote(b []byte, note string) ([]byte, error) {
 	root, err := parse(b)
 	if err != nil || root.kind != 'o' {
 		return nil, errSyntax
+	}
+	if resumesThread(root) {
+		return b, nil
 	}
 	block := `{"type":"text","text":` + string(encode(note)) + `}`
 	insert := func(at int, text string) []byte {
@@ -343,4 +347,28 @@ func AddSystemNote(b []byte, note string) ([]byte, error) {
 		return insert(system.end-1, sep+block), nil
 	}
 	return b, nil
+}
+
+// resumesThread reconnaît la reprise abrégée d'un fil : aucun bloc système n'y porte de cache, là où le message système complet en a toujours.
+func resumesThread(root *node) bool {
+	thread := root.field("thread")
+	if thread == nil || thread.kind != 'o' {
+		return false
+	}
+	if kind := thread.field("type"); kind == nil || kind.text != "continue" {
+		return false
+	}
+	system := root.field("system")
+	if system == nil {
+		return true
+	}
+	if system.kind != 'a' {
+		return false
+	}
+	for _, block := range system.values {
+		if cache := block.field("cache_control"); cache != nil && cache.kind == 'o' {
+			return false
+		}
+	}
+	return true
 }

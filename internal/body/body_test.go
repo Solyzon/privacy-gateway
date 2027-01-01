@@ -109,10 +109,14 @@ func TestSessionID(t *testing.T) {
 
 func TestAddSystemNote(t *testing.T) {
 	cases := map[string]string{
-		`{"model":"m","messages":[]}`:                            `{"model":"m","messages":[],"system":[{"type":"text","text":"N"}]}`,
-		`{"system":"S","messages":[]}`:                           `{"system":"S\n\nN","messages":[]}`,
-		`{"system":[{"type":"text","text":"S"}] ,"messages":[]}`: `{"system":[{"type":"text","text":"S"},{"type":"text","text":"N"}] ,"messages":[]}`,
-		`{"system":[],"messages":[]}`:                            `{"system":[{"type":"text","text":"N"}],"messages":[]}`,
+		`{"model":"m","messages":[]}`:                                                                 `{"model":"m","messages":[],"system":[{"type":"text","text":"N"}]}`,
+		`{"system":"S","messages":[]}`:                                                                `{"system":"S\n\nN","messages":[]}`,
+		`{"system":[{"type":"text","text":"S"}] ,"messages":[]}`:                                      `{"system":[{"type":"text","text":"S"},{"type":"text","text":"N"}] ,"messages":[]}`,
+		`{"system":[],"messages":[]}`:                                                                 `{"system":[{"type":"text","text":"N"}],"messages":[]}`,
+		`{"thread":{"type":"create"},"system":[]}`:                                                    `{"thread":{"type":"create"},"system":[{"type":"text","text":"N"}]}`,
+		`{"thread":{"type":"continue"},"messages":[]}`:                                                `{"thread":{"type":"continue"},"messages":[]}`,
+		`{"thread":{"type":"continue"},"system":[{"text":"S"}]}`:                                      `{"thread":{"type":"continue"},"system":[{"text":"S"}]}`,
+		`{"thread":{"type":"continue"},"system":[{"text":"S","cache_control":{"type":"ephemeral"}}]}`: `{"thread":{"type":"continue"},"system":[{"text":"S","cache_control":{"type":"ephemeral"}},{"type":"text","text":"N"}]}`,
 	}
 	for in, want := range cases {
 		got, err := AddSystemNote([]byte(in), "N")
