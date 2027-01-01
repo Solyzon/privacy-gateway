@@ -137,6 +137,9 @@ func waitHealthy(url string, limit time.Duration) bool {
 }
 
 func (s Service) Uninstall() error {
+	if s.Transition() != nil {
+		return ErrBusy
+	}
 	if err := s.unwireAccounts(); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}

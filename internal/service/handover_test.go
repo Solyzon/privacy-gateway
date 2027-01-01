@@ -19,6 +19,9 @@ func TestOnlyOneInstallRunsAndItsStateDiesWithIt(t *testing.T) {
 	if _, err := s.hold(); !errors.Is(err, ErrBusy) {
 		t.Fatal("deux installations en même temps :", err)
 	}
+	if err := s.Uninstall(); !errors.Is(err, ErrBusy) {
+		t.Fatal("désinstallation défaite par la mise à jour en cours :", err)
+	}
 	left, err := os.ReadFile(s.transitionFile())
 	if err != nil {
 		t.Fatal(err)
