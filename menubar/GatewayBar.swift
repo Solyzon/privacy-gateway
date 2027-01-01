@@ -1,4 +1,3 @@
-import CryptoKit
 import SwiftUI
 
 struct Hour: Decodable, Identifiable {
@@ -63,31 +62,15 @@ struct Stats: Decodable {
     }
 }
 
+struct Status: Decodable {
+    let version, url: String
+    let healthy, claude: Bool
+}
+
+let statusEvery: TimeInterval = 300
+let stoppedEvery: TimeInterval = 30
+let stoppedAfter = 3
 let userHome = FileManager.default.homeDirectoryForCurrentUser
-
-func stateFile(_ name: String) -> String? {
-    let file = userHome.appendingPathComponent(".solyzon/privacy-gateway/" + name)
-    return (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
-var gatewayPort: String { stateFile("port") ?? "8787" }
-var gatewayBase: String { "http://127.0.0.1:" + gatewayPort }
-var gatewayURL: String { stateFile("secret").map { gatewayBase + "/" + $0 } ?? gatewayBase }
-
-func provenVersion(_ session: URLSession) async -> String? {
-    struct Health: Decodable { let proof: String?, version: String? }
-    func ask(_ address: String) async -> Health? {
-        guard let url = URL(string: address), let (data, _) = try? await session.data(from: url) else { return nil }
-        return try? JSONDecoder().decode(Health.self, from: data)
-    }
-    guard let secret = stateFile("secret") else { return await ask(gatewayBase + "/healthz")?.version }
-    let challenge = UUID().uuidString
-    let message = Data("healthz\n\(gatewayPort)\n\(challenge)".utf8)
-    let expected = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: Data(secret.utf8)))
-        .map { String(format: "%02x", $0) }.joined()
-    guard await ask(gatewayBase + "/healthz?challenge=" + challenge)?.proof == expected else { return nil }
-    return await ask(gatewayURL + "/healthz")?.version
-}
 let gatewayBinary = userHome.appendingPathComponent(".solyzon/privacy-gateway/bin/privacy-gateway")
 
 @discardableResult
@@ -113,12 +96,16 @@ func gateway(_ arguments: String...) async -> (status: Int32, output: Data) {
 @MainActor
 final class Monitor: ObservableObject {
     @Published var version: String?
+    @Published var stopped = false
     @Published var stats: Stats?
     @Published var publicAddress = ""
     @Published var problem = ""
     @Published var relaunching = false
     private let preview: Bool
     private var misses = 0
+    private var answered = false
+    private var status: Status?
+    private var statusRead = Date.distantPast
     private var nextRelaunch = Date.distantPast
     private let session: URLSession = {
         let settings = URLSessionConfiguration.ephemeral
@@ -131,6 +118,7 @@ final class Monitor: ObservableObject {
         if let preview {
             stats = preview
             self.version = version
+            stopped = version == nil
         } else {
             Task { await watch() }
         }
@@ -148,22 +136,38 @@ final class Monitor: ObservableObject {
     }
 
     private func checkHealth() async {
-        if let running = await provenVersion(session) {
-            version = running
+        let alive = await answers()
+        defer { answered = alive }
+        let wait = misses >= stoppedAfter && alive == answered ? stoppedEvery : alive && misses == 0 && version != nil ? statusEvery : 0
+        guard Date().timeIntervalSince(statusRead) >= wait else { return }
+        await readStatus()
+    }
+
+    private func answers() async -> Bool {
+        guard let address = status?.url, let url = URL(string: address + "/healthz"),
+              let (_, response) = try? await session.data(from: url) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    private func readStatus() async {
+        let result = await gateway("status", "--json")
+        guard result.status == 0, let read = try? JSONDecoder().decode(Status.self, from: result.output) else {
+            problem = "État illisible : " + String(decoding: result.output, as: UTF8.self)
+            return
+        }
+        status = read
+        statusRead = Date()
+        if read.healthy {
+            version = read.version
+            stopped = false
             misses = 0
             return
         }
         misses += 1
         guard misses >= 2 else { return }
         version = nil
-        if misses >= 3, Date() >= nextRelaunch, isWired { await relaunch() }
-    }
-
-    private var isWired: Bool {
-        guard let data = try? Data(contentsOf: userHome.appendingPathComponent(".claude/settings.json")),
-              let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let environment = settings["env"] as? [String: Any] else { return false }
-        return environment["ANTHROPIC_BASE_URL"] as? String == gatewayURL
+        stopped = true
+        if misses >= stoppedAfter, Date() >= nextRelaunch, read.claude { await relaunch() }
     }
 
     func relaunch() async {
@@ -256,7 +260,7 @@ struct GatewayBar: App {
         MenuBarExtra {
             Panel(monitor: monitor)
         } label: {
-            if monitor.version == nil {
+            if monitor.stopped {
                 Image(nsImage: menuBarSymbol("exclamationmark.shield.fill"))
                 Text("Passerelle arrêtée")
             } else {

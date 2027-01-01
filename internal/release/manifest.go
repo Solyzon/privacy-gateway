@@ -117,6 +117,15 @@ func (m Manifest) Pick() (File, error) {
 	return File{}, ErrNoFile
 }
 
+func (m Manifest) Universal(name string) (File, error) {
+	for _, f := range m.Files {
+		if f.Name == name && f.OS == "macos" && f.Arch == "universal" {
+			return f, nil
+		}
+	}
+	return File{}, ErrNoFile
+}
+
 func (m Manifest) Due(held string) (bool, error) {
 	if held != m.Version && slices.Contains(m.Blocked, held) {
 		return true, nil

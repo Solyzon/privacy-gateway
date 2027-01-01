@@ -81,8 +81,10 @@ privacy-gateway update --auto=off   # stops the daily update
 privacy-gateway status --json       # state in one line
 ```
 
-On a Mac, `make menubar` builds and installs an app that shows these figures in the menu bar and
-restarts the gateway when it stops answering.
+On a Mac, `privacy-gateway menubar install` adds an app that shows these figures in the menu bar and
+restarts the gateway when it stops answering. It comes from the signed release of the installed
+version, and the daily update keeps it current. `privacy-gateway menubar remove` and `uninstall`
+remove it. `make menubar` builds it from the sources and installs it.
 
 If the binary is gone, remove `ANTHROPIC_BASE_URL` from `env` in `~/.claude/settings.json`.
 

@@ -143,6 +143,9 @@ func (s Service) Uninstall() error {
 	case "darwin":
 		s.Run("launchctl", "bootout", s.launchdTarget())
 		os.Remove(s.plistPath())
+		if err := s.RemoveMenuBar(); err != nil {
+			return fmt.Errorf("icône de la barre des menus : %w", err)
+		}
 	case "linux":
 		s.Run("systemctl", "--user", "disable", "--now", Unit)
 		os.Remove(s.unitPath())

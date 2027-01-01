@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- L'icône de la barre des menus du Mac arrive avec la publication : `privacy-gateway menubar install` la pose, la vérification quotidienne la tient à jour, `menubar remove` et `uninstall` la retirent.
+- L'icône lit l'état par `privacy-gateway status --json` : « Passerelle arrêtée » ne s'affiche qu'après deux réponses négatives de la passerelle.
+
 ## 0.11.0
 
 - Chaque personne a sa passerelle : l'adresse porte un secret, et un port déjà pris par un autre compte est évité. L'ancienne adresse reste servie sept jours.

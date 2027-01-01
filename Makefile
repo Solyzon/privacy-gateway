@@ -38,4 +38,5 @@ install: build ## installe la passerelle sur ce poste et y branche Claude Code
 	dist/privacy-gateway install
 
 menubar: ## état de la passerelle dans la barre des menus du Mac, compilé puis installé pour ce compte
-	menubar/install.sh
+	menubar/build.sh
+	go run ./cmd/privacy-gateway menubar install menubar/privacy-gateway-menubar-darwin-universal.zip

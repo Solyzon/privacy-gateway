@@ -89,6 +89,62 @@ func (s Service) installedVersion() (string, error) {
 	return fields[len(fields)-1], nil
 }
 
+func (u Updater) manifest(ctx context.Context) (release.Manifest, error) {
+	if len(u.Keys) == 0 {
+		return release.Manifest{}, ErrNoKeys
+	}
+	m, err := u.Source.Manifest(ctx)
+	if err != nil {
+		return m, err
+	}
+	return m, m.Verify(u.Keys, time.Now())
+}
+
+// MenuBar pose l'icône de la version en place, prise dans la publication signée.
+func (u Updater) MenuBar(ctx context.Context) (MenuBar, error) {
+	s := u.Service
+	if s.OS != "darwin" {
+		return MenuBarUnchanged, errNotMac
+	}
+	if by := s.ManagedBy(); by != "" {
+		return MenuBarUnchanged, fmt.Errorf("icône conduite par %s : donner le zip à menubar install", by)
+	}
+	held := u.Version
+	if _, err := os.Stat(s.Binary()); err == nil {
+		if held, err = s.installedVersion(); err != nil {
+			return MenuBarUnchanged, err
+		}
+	}
+	m, err := u.manifest(ctx)
+	if err != nil {
+		return MenuBarUnchanged, err
+	}
+	if m.Version != held {
+		return MenuBarUnchanged, fmt.Errorf("le canal publie %s, la passerelle en place est %s : privacy-gateway update d'abord", m.Version, held)
+	}
+	return u.layMenuBar(ctx, m)
+}
+
+func (u Updater) layMenuBar(ctx context.Context, m release.Manifest) (MenuBar, error) {
+	file, err := m.Universal(MenuBarZip)
+	if err != nil {
+		return MenuBarUnchanged, err
+	}
+	if err := os.MkdirAll(u.Service.Home, 0o700); err != nil {
+		return MenuBarUnchanged, err
+	}
+	stage, err := os.MkdirTemp(u.Service.Home, ".menubar-")
+	if err != nil {
+		return MenuBarUnchanged, err
+	}
+	defer os.RemoveAll(stage)
+	archive := filepath.Join(stage, MenuBarZip)
+	if err := u.Source.Download(ctx, file, archive); err != nil {
+		return MenuBarUnchanged, err
+	}
+	return u.Service.InstallMenuBar(archive)
+}
+
 func (u Updater) Run(ctx context.Context, mode UpdateMode) (Update, error) {
 	s := u.Service
 	out := Update{Current: u.Version}
@@ -109,18 +165,27 @@ func (u Updater) Run(ctx context.Context, mode UpdateMode) (Update, error) {
 	case mode != UpdateCheck:
 		return out, errors.New("la passerelle n'est pas installée sur ce poste")
 	}
-	m, err := u.Source.Manifest(ctx)
+	m, err := u.manifest(ctx)
 	if err != nil {
 		return out, err
 	}
-	if err := m.Verify(u.Keys, time.Now()); err != nil {
-		return out, err
-	}
 	out.Latest = m.Version
-	if out.Due, err = m.Due(out.Current); err != nil || !out.Due || mode == UpdateCheck {
+	if out.Due, err = m.Due(out.Current); err != nil || mode == UpdateCheck {
 		return out, err
 	}
-	return out, u.apply(ctx, m)
+	held := out.Current
+	if out.Due {
+		if err := u.apply(ctx, m); err != nil {
+			return out, err
+		}
+		held = m.Version
+	}
+	if s.ManagedBy() == "" && s.HasMenuBar() && held == m.Version && plistValue(s.menuBarApp(), "CFBundleShortVersionString") != m.Version {
+		if _, err := u.layMenuBar(ctx, m); err != nil {
+			return out, fmt.Errorf("icône de la barre des menus : %w", err)
+		}
+	}
+	return out, nil
 }
 
 func (u Updater) apply(ctx context.Context, m release.Manifest) error {

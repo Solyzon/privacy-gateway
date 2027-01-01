@@ -22,9 +22,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.11.0"
+var version = "0.12.0"
 
-const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
+const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -50,6 +50,8 @@ func main() {
 		os.Exit(uninstall(svc, os.Args[2:]))
 	case "update":
 		os.Exit(update(svc, os.Args[2:]))
+	case "menubar":
+		err = menubar(svc, os.Args[2:])
 	case "status":
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
 			err = statusJSON(svc)
