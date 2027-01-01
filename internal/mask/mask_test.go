@@ -190,7 +190,7 @@ func TestUnmaskJSONEscapes(t *testing.T) {
 }
 
 func TestFalsePositivesOnCode(t *testing.T) {
-	root := filepath.Join(os.Getenv("HOME"), "Documents (Local)", "Workdir", "herse", "herse")
+	root := filepath.Join(os.Getenv("HOME"), "Solyzon", "products", "herse", "herse")
 	if _, err := os.Stat(root); err != nil {
 		t.Skip("herse checkout absent")
 	}
