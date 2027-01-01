@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+
+- Une application qui se connecte sans passer par le proxy est signalée en une phrase, avec son nom seulement. Le détail reste dans `privacy-gateway audit`.
+
 ## 0.12.1
 
 - Sous Linux, un poste sans `lsof` n'est plus déclaré « contourné » : les connexions sont lues dans `/proc`.
