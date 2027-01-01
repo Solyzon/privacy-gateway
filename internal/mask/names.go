@@ -20,6 +20,9 @@ var (
 // fullName marque une colonne « name » ou « nom » sans colonne prénom : seul un nom en deux mots y désigne sûrement quelqu'un.
 const fullName Kind = "FULLNAME"
 
+// contactName marque une colonne « contact », lue comme fullName quand la ligne porte un e-mail ou un numéro.
+const contactName Kind = "CONTACT"
+
 var exampleNames = map[string]bool{"jean dupont": true, "marie dupont": true, "john doe": true, "jane doe": true, "john smith": true, "jane smith": true, "doe": true, "prénom nom": true, "nom prénom": true, "votre nom": true, "your name": true}
 
 func exampleName(v string) bool { return exampleNames[strings.ToLower(strings.TrimSpace(v))] }

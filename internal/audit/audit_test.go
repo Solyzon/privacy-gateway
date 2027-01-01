@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,6 +146,33 @@ func TestRoutedSessionKeepsItsDirectLink(t *testing.T) {
 	for _, f := range Run(e) {
 		if f.Check == "bypass" && (f.OK || strings.Contains(f.Detail, "pid 85370") || !strings.Contains(f.Detail, "pid 71360") || !strings.Contains(f.Detail, "1 session de Claude Code passe par elle")) {
 			t.Fatalf("got %+v", f)
+		}
+	}
+}
+
+func TestCodexIsReportedOnlyWhenAConversationWasNotSeen(t *testing.T) {
+	e := healthy(t)
+	e.Connections = func() ([]Conn, error) {
+		return []Conn{{PID: "60", Command: "codex", Remote: "104.18.33.45"}}, nil
+	}
+	last := map[string]time.Time{"seen": now.Add(-time.Hour), "left": now.Add(-5 * time.Hour)}
+	e.LastRequest = func(id string) time.Time { return last[id] }
+	for name, c := range map[string]struct {
+		written map[string]time.Time
+		err     error
+		ok      bool
+	}{
+		"idle":            {nil, nil, true},
+		"routed":          {map[string]time.Time{"seen": now.Add(-55 * time.Minute)}, nil, true},
+		"never seen":      {map[string]time.Time{"seen": now.Add(-55 * time.Minute), "unknown": now.Add(-time.Minute)}, nil, false},
+		"left half way":   {map[string]time.Time{"left": now.Add(-time.Minute)}, nil, false},
+		"unreadable list": {nil, errors.New("denied"), false},
+	} {
+		e.CodexSessions = func(time.Time) (map[string]time.Time, error) { return c.written, c.err }
+		for _, f := range Run(e) {
+			if f.Check == "bypass" && f.OK != c.ok {
+				t.Errorf("%s: %+v", name, f)
+			}
 		}
 	}
 }

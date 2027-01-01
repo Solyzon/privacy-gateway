@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -22,9 +23,9 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.14.0"
+var version = "0.15.0"
 
-const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | version`
+const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | bypass [--for 15m|1h|session] | bypass off | hide <value> | list | forget <number>|--all | images | doubts [replay] [--with <ssh host>] [--json] | version`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -68,6 +69,10 @@ func main() {
 		notice(svc, os.Args[2:])
 	case "bypass", "hide", "list", "forget":
 		err = choose(svc, os.Args[1], os.Args[2:])
+	case "images":
+		err = images(svc)
+	case "doubts":
+		err = showDoubts(svc, os.Args[2:])
 	case "version":
 		fmt.Println("privacy-gateway " + version)
 	default:
@@ -224,11 +229,12 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 			provider, _, _ := service.CodexState(svc.CodexConfig())
 			return svc.CodexUsed(), provider
 		},
-		GatewayPID:  gatewayPID,
-		StatusLog:   svc.StatusLog(),
-		DamagedKeys: damaged,
-		LastRequest: last,
-		Now:         time.Now(),
+		GatewayPID:    gatewayPID,
+		StatusLog:     svc.StatusLog(),
+		DamagedKeys:   damaged,
+		LastRequest:   last,
+		Now:           time.Now(),
+		CodexSessions: svc.CodexSessions,
 		ClaudeSession: func(pid string) (string, time.Time, bool) {
 			return claudeSession(svc.ClaudeDirs(), pid)
 		},
@@ -339,6 +345,21 @@ func stats(svc service.Service) error {
 	}
 	day.Masked, day.Visible, day.MaskMS = gateway.DayMasked(filepath.Join(svc.Home, gateway.DayFile), svc.StatusLog(), time.Now())
 	return json.NewEncoder(os.Stdout).Encode(day)
+}
+
+// images rend les dernières images avant et après masquage, lues dans la mémoire de la passerelle.
+func images(svc service.Service) error {
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(svc.URL() + "/seen")
+	if err != nil {
+		return errors.New("passerelle injoignable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("passerelle sans liste d'images : %d", resp.StatusCode)
+	}
+	_, err = io.Copy(os.Stdout, resp.Body)
+	return err
 }
 
 func notice(svc service.Service, args []string) {

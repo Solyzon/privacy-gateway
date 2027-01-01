@@ -53,9 +53,16 @@ func TestOtherCodexProviderIsKept(t *testing.T) {
 func TestCodexBaseURLFollowsAuthMode(t *testing.T) {
 	dir := t.TempDir()
 	auth := filepath.Join(dir, "auth.json")
-	os.WriteFile(auth, []byte(`{"auth_mode":"chatgpt"}`), 0o600)
-	if got := CodexBaseURL("http://127.0.0.1:8787", auth); got != "http://127.0.0.1:8787/codex" {
-		t.Fatal(got)
+	for content, want := range map[string]string{
+		`{"auth_mode":"chatgpt"}`:                             "/codex",
+		`{"OPENAI_API_KEY":null,"tokens":{"account_id":"x"}}`: "/codex",
+		`{"OPENAI_API_KEY":"fake","tokens":null}`:             "/openai/v1",
+		`{"auth_mode":"apikey","tokens":{"account_id":"x"}}`:  "/openai/v1",
+	} {
+		os.WriteFile(auth, []byte(content), 0o600)
+		if got := CodexBaseURL("http://127.0.0.1:8787", auth); got != "http://127.0.0.1:8787"+want {
+			t.Fatalf("%s: %s", content, got)
+		}
 	}
 	if got := CodexBaseURL("http://127.0.0.1:8787", filepath.Join(dir, "absent")); got != "http://127.0.0.1:8787/openai/v1" {
 		t.Fatal(got)

@@ -66,10 +66,21 @@ func TestNumbersOfPersonalDocuments(t *testing.T) {
 	}
 }
 
+func TestPeopleInAListOfContacts(t *testing.T) {
+	assertMasked(t, "contact and mail only", "page,contact,email\n1,Bastien LEFORT,b.lefort"+"@free.fr\n1,Herse Solyzon SAS,direction"+"@herse-solyzon.fr\n2,Service achats,achats"+"@free.fr\n", []string{"Bastien", "LEFORT"}, []string{"page,contact,email", "Herse Solyzon SAS", "Service achats"})
+	assertMasked(t, "two people, and a name without capitals", "contact,email\nBastien LEFORT et Inès MARCHAND,b.lefort"+"@free.fr\nhugo marchand,hmarchand"+"@free.fr\nvoir standard,accueil"+"@free.fr\n", []string{"Bastien", "LEFORT", "Inès", "MARCHAND", "hugo", "marchand,"}, []string{" et ", "voir standard"})
+	for _, text := range []string{"contact,email\nbuild,ok\n", "| contact | mail |\n| --- | --- |\n| Nous Contacter | oui |\n", "{\"contact\": \"Contact Us\", \"email\": \"Email Address\"}"} {
+		if got, _ := maskOne(testMasker(), text); got != text {
+			t.Errorf("masked: %s", got)
+		}
+	}
+}
+
 func TestPhonesUnderASparseHeaderAndTwoInACell(t *testing.T) {
 	assertMasked(t, "sparse", "Association,Téléphone,Mail,,,,,,,\nHerse,698765431,x,,,,,,,\n", []string{"698765431"}, []string{"Herse"})
 	assertMasked(t, "title with a trailing space", "   id     prenom      nom               mail\n0   1    Bastien    Lefort   b.lefort"+"@free.fr\n", []string{"Bastien", "Lefort"}, nil)
 	assertMasked(t, "two", "id,tel\n1,698765431 / 612876543\n", []string{"698765431", "612876543"}, nil)
+	assertMasked(t, "two without spaces", "id,tel\n1,698765431//612876543\n2,698765431/612876543\n", []string{"698765431", "612876543"}, nil)
 	table := testMasker().NewTable()
 	if got := table.Mask("id,tel\n1,698765431 / 612876543\n2,612876543\n"); strings.Count(got, "SZ_PHONE_") != 3 || len(table.Records()) != 2 {
 		t.Errorf("each phone should keep its own placeholder: %s", got)

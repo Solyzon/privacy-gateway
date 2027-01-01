@@ -78,6 +78,9 @@ Restart your open Claude Code sessions so they pick up the new setting.
 privacy-gateway status    # one-line summary
 privacy-gateway audit     # exits 1 on any gap: service down, setting missing, canary leaking, agent talking to the API directly
 privacy-gateway stats     # today's requests, speed, errors, cost estimate and addresses, in JSON
+privacy-gateway images    # the last images and PDFs, before and after masking, kept in memory only, in JSON
+privacy-gateway doubts [--with <ssh host>]          # what was left readable for lack of certainty, without any value
+privacy-gateway doubts replay [--with <ssh host>]   # checks these places again with the current rules
 privacy-gateway uninstall # removes the setting first, then the service
 privacy-gateway uninstall --purge   # also deletes the key, tables, logs and state folder
 privacy-gateway update [--check]    # installs the latest signed release; --check exits 10 when one exists

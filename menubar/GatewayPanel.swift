@@ -174,6 +174,7 @@ struct Panel: View {
             HStack(spacing: 2) {
                 Action(title: monitor.relaunching ? "Relance…" : "Relancer", symbol: "arrow.clockwise") { Task { await monitor.relaunch() } }
                     .disabled(monitor.relaunching).help("Relancer la passerelle")
+                Action(title: "Images", symbol: "photo.on.rectangle") { ImagesDesk.shared.open() }.help("Images avant et après masquage")
                 Action(title: "Quitter", symbol: "xmark") { NSApplication.shared.terminate(nil) }
             }
             .padding(6)
