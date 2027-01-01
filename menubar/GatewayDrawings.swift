@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Theme {
-    static let width = 360.0, gutter = 14.0, radius = 12.0, slip = 62.0
+    static let width = 340.0, gutter = 12.0, radius = 10.0, inside = 10.0
     static let brand = Color(red: 0.255, green: 0.702, blue: 0.902)
     static let veil = 0.74, card = 0.08
     static let quiet = Color.primary.opacity(0.8)
@@ -44,20 +44,16 @@ struct Traffic: View {
     }
 }
 
-/** Quota en anneau, vert puis orange puis rouge.
+/** Part d'un quota déjà prise.
     QuotaRow (GatewayPanel.swift) */
-struct Ring: View {
+struct Gauge: View {
     let value: Double
 
     var body: some View {
-        ZStack {
-            Circle().stroke(.primary.opacity(0.1), lineWidth: 5)
-            Circle().trim(from: 0, to: min(max(value, 0.01), 1)).rotation(.degrees(-90))
-                .stroke(Theme.level(value), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            Text("\(Int((value * 100).rounded())) %").font(.subheadline.weight(.semibold)).monospacedDigit()
+        GeometryReader { area in
+            Capsule().fill(.primary.opacity(0.12))
+                .overlay(alignment: .leading) { Capsule().fill(Theme.level(value)).frame(width: max(6, area.size.width * min(value, 1))) }
         }
-        .padding(2.5)
-        .frame(width: 52, height: 52)
-        .accessibilityHidden(true)
+        .frame(height: 6).accessibilityHidden(true)
     }
 }

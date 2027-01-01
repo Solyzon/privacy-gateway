@@ -18,37 +18,33 @@ const (
 	seenBytes = 32 << 20
 )
 
-// SeenImage est une image ou un PDF tel qu'il est parti. Before est l'original, présent seulement si un passage a été caché.
+// SeenImage est une image ou un PDF dont un passage a été caché, tel qu'il est parti. Before est l'original.
 type SeenImage struct {
 	At     int64             `json:"at"`
 	Kind   string            `json:"kind"`
 	Read   bool              `json:"read"`
 	Hidden map[mask.Kind]int `json:"hidden,omitempty"`
 	Sent   []byte            `json:"sent"`
-	Before []byte            `json:"before,omitempty"`
+	Before []byte            `json:"before"`
 }
 
-// seen garde les dernières images envoyées, en mémoire seulement, pour que l'utilisateur voie ce que le modèle a reçu.
+// seen garde les dernières images masquées, en mémoire seulement, pour que l'utilisateur voie ce que le modèle a reçu.
 type seen struct {
 	mu   sync.Mutex
 	list []SeenImage
 }
 
 func (s *seen) add(file body.File, v verdict) {
-	if s == nil {
+	if s == nil || v.checked.Data == "" {
 		return
 	}
 	x := SeenImage{At: time.Now().UnixMilli(), Kind: file.Kind, Read: v.checked.Read, Hidden: v.hidden}
-	original, err := base64.StdEncoding.DecodeString(file.Data)
-	if err != nil {
+	var err error
+	if x.Before, err = base64.StdEncoding.DecodeString(file.Data); err != nil {
 		return
 	}
-	x.Sent = original
-	if v.checked.Data != "" {
-		x.Before = original
-		if x.Sent, err = base64.StdEncoding.DecodeString(v.checked.Data); err != nil {
-			return
-		}
+	if x.Sent, err = base64.StdEncoding.DecodeString(v.checked.Data); err != nil {
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
