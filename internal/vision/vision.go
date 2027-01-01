@@ -123,7 +123,7 @@ func (r *Reader) Touch() {
 	if !r.Available() || !r.mu.TryLock() {
 		return
 	}
-	if r.cmd != nil || r.paused() {
+	if r.loaded.Load() || r.paused() {
 		r.mu.Unlock()
 		return
 	}
@@ -242,7 +242,8 @@ func (r *Reader) ask(q request, timeout time.Duration) (answer, error) {
 		return answer{}, ErrUnavailable
 	}
 	a, err := r.exchange(q, timeout)
-	if errors.Is(err, io.EOF) && (q.Op == "warm" || q.Op == "read") {
+	died := err != nil && !errors.Is(err, errTimeout)
+	if died && (q.Op == "warm" || q.Op == "read") {
 		r.stop()
 		a, err = r.exchange(q, timeout)
 	}
@@ -254,6 +255,10 @@ func (r *Reader) ask(q request, timeout time.Duration) (answer, error) {
 		return a, nil
 	}
 	r.stop()
+	// Deux arrêts sur la même image n'accusent qu'elle : c'est la préparation suivante qui dit si le lecteur marche.
+	if q.Op == "read" && died && !errors.Is(err, errTimeout) {
+		return answer{}, err
+	}
 	if r.failures++; r.failures >= pauseAfter {
 		r.failures = 0
 		r.resume.Store(time.Now().Add(pause).UnixNano())
