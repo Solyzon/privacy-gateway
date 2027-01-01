@@ -116,6 +116,9 @@ func (t *Table) Scope(system bool) {
 	if system {
 		next = t.scopes[1]
 	}
+	if system != t.system {
+		t.system, t.names = system, nil
+	}
 	if next != t.choices {
 		t.choices, t.replacer, t.names = next, nil, nil
 	}

@@ -183,11 +183,20 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 				}
 			}
 			spans := table.Spans(text.Value)
+			if !text.Exact && !table.Bypassed() {
+				for _, p := range mask.PicturedNames(text.Value) {
+					if !slices.ContainsFunc(append(band, holder...), p.Meets) {
+						r := mask.Record{Kind: mask.Name, Name: mask.Pictured, Value: text.Value[p.Start:p.End]}
+						add(p.Start, p.End, table.Token(r), target{record: r, sure: true})
+						holder = append(holder, p)
+					}
+				}
+			}
 			reachable := slices.ContainsFunc(spans, func(s mask.Span) bool {
 				return (s.Record.Kind == mask.Email || s.Record.Kind == mask.Phone) && certain(s.Record, text.Value[:s.Start])
 			})
 			for _, s := range spans {
-				if slices.ContainsFunc(append(band, holder...), func(p mask.Passage) bool { return s.Start < p.End && p.Start < s.End }) {
+				if slices.ContainsFunc(append(band, holder...), mask.Passage{Start: s.Start, End: s.End}.Meets) {
 					continue
 				}
 				before := text.Value[:s.Start]

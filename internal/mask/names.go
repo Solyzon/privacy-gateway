@@ -29,18 +29,67 @@ func exampleName(v string) bool { return exampleNames[strings.ToLower(strings.Tr
 
 func contact(key string) bool { return contactColumn.MatchString(key) || roleContact.MatchString(key) }
 
+// Pictured est l'origine d'un nom lu dans une image. Il ne touche pas le prompt système, dont chaque changement ferait relire toute la session.
+const Pictured = "picture"
+
 // nameIndex range les noms connus : les mots seuls, et les noms complets par premier mot.
 func (t *Table) nameIndex() map[string][]string {
 	if t.names == nil {
-		t.names = map[string][]string{}
+		t.names, t.spelled = map[string][]string{}, spellings{full: map[string]bool{}, words: map[string]bool{}, read: map[string]bool{}}
 		for v, tok := range t.forward {
+			if t.system && t.entries[tok].Name == Pictured {
+				continue
+			}
 			if r, _ := utf8.DecodeRuneInString(v); t.entries[tok].Kind == Name && !t.choices.shows(Name) && unicode.IsUpper(r) && utf8.RuneCountInString(v) >= 2 {
 				first := v[:wordEnd(v)]
 				t.names[first] = append(t.names[first], v)
+				if t.linked && strings.Contains(v, " ") {
+					t.spelled.add(v)
+				}
 			}
 		}
 	}
 	return t.names
+}
+
+// spellings retrouve un nom complet connu écrit autrement (casse, accents, ordre) : son repère garde les mêmes premiers chiffres, et le modèle peut rapprocher les deux.
+type spellings struct{ full, words, read map[string]bool }
+
+func (s *spellings) add(v string) {
+	form := sameForm(Name, v)
+	s.full[form] = true
+	for _, w := range strings.Fields(form) {
+		s.words[w] = true
+	}
+}
+
+func (s *spellings) word(w string) bool {
+	known, seen := s.read[w]
+	if !seen {
+		known = s.words[strings.SplitN(sameForm(Name, w)+" ", " ", 2)[0]]
+		s.read[w] = known
+	}
+	return known
+}
+
+// otherSpelling rend le nom complet qui commence ici et qui est, à l'écriture près, un nom connu.
+func (t *Table) otherSpelling(text string) string {
+	if len(t.spelled.full) == 0 || !t.spelled.word(text[:wordEnd(text)]) {
+		return ""
+	}
+	best := ""
+	for end, n := wordEnd(text), 1; n < 4 && strings.HasPrefix(text[end:], " "); n++ {
+		next := text[end+1:]
+		w := next[:wordEnd(next)]
+		if r, _ := utf8.DecodeRuneInString(w); !unicode.IsUpper(r) && !particles[w] || !t.spelled.word(w) {
+			break
+		}
+		end += 1 + len(w)
+		if t.spelled.full[sameForm(Name, text[:end])] {
+			best = text[:end]
+		}
+	}
+	return best
 }
 
 func wordRune(r rune) bool {
@@ -90,7 +139,11 @@ func (t *Table) remaskNames(text string) string {
 		}
 		end := pos + wordEnd(text[pos:])
 		if unicode.IsUpper(r) {
-			if v := t.knownName(text[pos:]); v != "" {
+			if v := t.otherSpelling(text[pos:]); v != "" && !t.Knows(v) {
+				out.WriteString(text[done:pos])
+				out.WriteString(t.add(Name, v, Pictured))
+				done, end = pos+len(v), pos+len(v)
+			} else if v := t.knownName(text[pos:]); v != "" {
 				stop, hidden := pos+len(v), ""
 				if gap := nameGap(text[stop:]); gap != "" {
 					if next := t.knownName(text[stop+len(gap):]); next != "" && next != v {

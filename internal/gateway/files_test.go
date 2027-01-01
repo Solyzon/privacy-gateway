@@ -213,6 +213,10 @@ func TestALabelledSecretAndAPersonAreHiddenInAPicture(t *testing.T) {
 	if !strings.Contains(after, "Prevente") || !strings.Contains(after, "42,50") || !slices.Contains(v.checked.Tokens, blindNote) {
 		t.Errorf("after hiding %q, notes %q", after, v.checked.Tokens)
 	}
+	v = f.read(body.File{Kind: "image", Data: picture("Membres du groupe", "Bastien LEFORT", "Mode Sombre", "FRANCE METROPOLITAINE")}, table())
+	if after := read(v.checked.Data); strings.Contains(after, "LEFORT") || !strings.Contains(after, "Membres") || !strings.Contains(after, "Sombre") || !strings.Contains(after, "FRANCE") {
+		t.Errorf("a name alone on its line: %q", after)
+	}
 	for _, mockup := range [][]string{
 		{"Nom : Camille Durand", "E-mail : camille@example.com", "Mot de passe : ********", "Se connecter"},
 		{"Mon profil", "Nom : Camille Durand", "Mot de passe oublie ?", "Votre mot de passe", "hello@studio.fr"},
