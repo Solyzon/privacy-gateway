@@ -47,6 +47,7 @@ type Config struct {
 	Version  string
 	PerUser  bool
 	Protect  bool
+	Hold     time.Duration
 }
 
 const (
@@ -208,7 +209,12 @@ func New(cfg Config) (*Gateway, error) {
 	for _, u := range []*string{&cfg.Upstream, &cfg.ChatGPT, &cfg.OpenAI} {
 		*u = strings.TrimRight(*u, "/")
 	}
+	if cfg.Hold == 0 {
+		cfg.Hold = outageHold
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = newDialer().DialContext
+	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: pingAfter, PingTimeout: pingAfter}
 	transport.DisableCompression = true
 	transport.ResponseHeaderTimeout = 10 * time.Minute
 	canary := make([]byte, 12)
@@ -298,6 +304,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	dest := g.route(r)
 	var payload io.Reader = r.Body
+	if r.Body != nil && r.Body != http.NoBody {
+		payload = io.NopCloser(r.Body)
+	}
 	var table *mask.Table
 	var original []byte
 	if masked(r, dest) {
@@ -407,7 +416,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		GotFirstResponseByte: func() { usage.FirstByteMs = time.Since(started).Milliseconds() },
 	}))
-	resp, err := g.client.Do(req)
+	resp, held, err := g.send(req, table != nil && (dest.api == responsesAPI || messages(r.URL.Path)))
+	entry.HeldMs = held.Milliseconds()
 	if err != nil {
 		if r.Context().Err() != nil {
 			entry.Status = statusClientClosed
@@ -487,6 +497,7 @@ type logEntry struct {
 	MaskMs   float64        `json:"mask_ms"`
 	Masked   map[string]int `json:"masked,omitempty"`
 	Error    string         `json:"error,omitempty"`
+	HeldMs   int64          `json:"held_ms,omitempty"`
 	Unmasked map[string]int `json:"unmasked,omitempty"`
 	Bypass   map[string]int `json:"bypass,omitempty"`
 	FilesMs  float64        `json:"files_ms,omitempty"`

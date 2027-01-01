@@ -159,7 +159,7 @@ func TestInvalidBodyIsBlocked(t *testing.T) {
 }
 
 func TestUpstreamDownGives502(t *testing.T) {
-	g, _ := New(Config{Upstream: "http://127.0.0.1:1", Home: t.TempDir(), Version: "test"})
+	g, _ := New(Config{Upstream: "http://127.0.0.1:1", Home: t.TempDir(), Version: "test", Hold: time.Millisecond})
 	srv := httptest.NewServer(g)
 	defer srv.Close()
 	resp, out := post(t, srv.URL, "/v1/messages", requestBody(false))
