@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.2
+
+- Une coupure réseau ou DNS de moins de 5 minutes ne fait plus échouer les sessions : la requête attend, puis repart toute seule.
+- Quand seul le DNS est en panne, la passerelle passe par la dernière adresse connue.
+- Dans une image, les noms masqués sont listés dans l'ordre de lecture.
 ## 0.15.1
 
 - Une mise à jour ne peut plus laisser la passerelle arrêtée, même sur un Mac très chargé : si la nouvelle version ne répond pas, la précédente est remise en marche toute seule.
