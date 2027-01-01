@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- Dans un papier administratif, le nom d'une personne est masqué : « Salarié : … », « Locataire : … », « Je soussigné(e) … », « …, né(e) le … », et le destinataire au-dessus de son adresse. Le prénom doit être connu, et une personne née avant 1910 reste lisible.
+- Le SIREN est reconnu après « RCS de Lyon sous le numéro », le numéro fiscal après « numéro fiscal de référence », et une plaque après « Véhicule ».
+
 ## 0.17.3
 
 - Ce qui désigne un secret sans le porter reste lisible : `process.env.…!`, nom de constante, variable CSS, `%s` d'un modèle d'adresse, chemin de coffre, nom de jeton Proxmox.

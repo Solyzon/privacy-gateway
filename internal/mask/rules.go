@@ -72,7 +72,7 @@ var rules = append([]rule{
 	{kind: Address, digits: 1, hints: streetHints, re: regexp.MustCompile(`\b\d{1,4}(?:[ \t]?(?:bis|ter|quater|[A-D]))?,?[ \t]+(?i:rue|avenue|av\.|boulevard|bd|chemin|allée|allee|impasse|place|route|quai|cours|square|passage|sentier|voie|résidence|residence|lotissement|faubourg|rond-point|esplanade|parvis|promenade|hameau|cité|villa)[ \t]+(?:(?:de|du|des|la|le|les|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*(?:[ \t]+(?:(?:de|du|des|la|le|les|et|sur|sous|en|d'|l'|d’|l’)[ \t]*)*\p{Lu}[\p{L}'’\-]*){0,5}(?:,?[ \t]+\d{5}[ \t]+\p{Lu}[\p{L}'’\-]*(?:[ \t\-]+\p{Lu}[\p{L}'’\-]*){0,3})?`)},
 	{kind: Address, digits: 6, hints: streetHints, re: regexp.MustCompile(`(?i)\b\d{1,4}(?:[ \t]?(?:bis|ter|quater))?,?[ \t]+(?:rue|avenue|av\.?|boulevard|bd|blvd|chemin|all[ée]e|impasse|place|route|quai|cours|square|passage|sentier|r[ée]sidence|lotissement|faubourg|esplanade|mont[ée]e|ruelle)[ \t]+[^\n\d;|"<>(){}=\[\]]{2,50}[,\n \t]+(?:F-)?\d{5}[ \t]+\p{L}[\p{L}'’\-]*(?:[ \-]\p{L}[\p{L}'’\-]*){0,2}`)},
 	{kind: Address, digits: 1, hints: []string{"street", "st.", "avenue", "ave.", "road", "rd.", "lane", "drive", "boulevard", "blvd"}, re: regexp.MustCompile(`\b\d{1,5}[ \t]+(?:\p{Lu}[\p{L}'\-]*[ \t]+){1,4}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Lane|Drive|Boulevard|Blvd\.?)`)},
-}, slices.Concat(phoneRules, credentialRules, providerRules, labelledRules, identityRules)...)
+}, slices.Concat(phoneRules, credentialRules, providerRules, labelledRules, identityRules, paperworkRules)...)
 
 var envHints = append([]string{"credential", "auth", "dsn"}, credentialHints...)
 
