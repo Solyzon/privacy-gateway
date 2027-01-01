@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.3
+
+- Sur Mac, la passerelle et son icône de la barre des menus sont signées par un certificat Apple Developer ID et vérifiées par Apple : macOS les ouvre sans avertissement.
+
 ## 0.12.2
 
 - Une application qui se connecte sans passer par le proxy est signalée en une phrase, avec son nom seulement. Le détail reste dans `privacy-gateway audit`.
