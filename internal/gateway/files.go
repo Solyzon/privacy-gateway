@@ -219,7 +219,7 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 				}
 			}
 			if !table.Bypassed() {
-				for _, p := range mask.StackedNames(text.Value, text.Cells) {
+				for _, p := range append(mask.ColumnNames(text.Value, text.Cells), mask.StackedNames(text.Value, text.Cells)...) {
 					if !slices.ContainsFunc(append(band, holder...), p.Meets) {
 						r := mask.Record{Kind: mask.Name, Name: mask.Pictured, Value: text.Value[p.Start:p.End]}
 						add(p.Start, p.End, table.Token(r), target{record: r, sure: true, blind: holderLabel})

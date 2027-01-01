@@ -34,7 +34,9 @@ var ordinary = func() map[string]bool {
 		photography portfolio experience services service concept concert festival action animation jazz plage marque agency agence group groupe
 		accueil agenda contact partager archives retour presentation review reviews manager directeur directrice voyance tour dynasty
 		montagne train occitanie restaurants linux conseil conseils conseiller maison actualites demarches accessibilite ariane libre swash caps espace port lorient
-		minecraft primaire slim sonic springs rocks froid sports grand lyon nancy lagrange tremplin`) {
+		minecraft primaire slim sonic springs rocks froid sports grand lyon nancy lagrange tremplin
+		opera symphonie symphony requiem ballet orchestre orchestra choeur choir chorale quatuor quartet quintet trio ensemble tribute live band bands
+		theatre theater cinema musee museum palais palace plaza hotel club cafe`) {
 		out[w] = true
 	}
 	return out

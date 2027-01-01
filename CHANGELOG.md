@@ -5,6 +5,7 @@
 - Dans la fenêtre des images, un clic sur un passage le corrige : « Ne plus masquer » pour un passage caché à tort, « Toujours masquer » pour un oubli. La commande `privacy-gateway show` fait le premier geste depuis le terminal.
 - Une personne déjà connue de la session est masquée partout, dans une phrase comme dans une image, même avec une lettre mal lue.
 - Un prénom écrit au-dessus de son nom en capitales (arbre généalogique, badge, trombinoscope) est masqué, et une même famille garde le même repère.
+- Dans la capture d'un tableau ou d'une base de données, les prénoms et les noms sont masqués colonne par colonne. Un titre de spectacle (« Carmen Opéra ») reste lisible.
 - Un cache trop petit porte les quatre premiers chiffres de son repère au lieu d'un aplat vide.
 
 ## 0.16.0
