@@ -154,7 +154,7 @@ func (s Service) register() error {
 	if s.OS == "linux" {
 		for _, args := range [][]string{{"--user", "daemon-reload"}, {"--user", "enable", Unit}, {"--user", "start", Unit}} {
 			if out, err := s.Run("systemctl", args...); err != nil {
-				return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), out)
+				return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), bytes.TrimSpace(out))
 			}
 		}
 		return nil
@@ -167,7 +167,7 @@ func (s Service) register() error {
 	}) {
 		return nil
 	}
-	return fmt.Errorf("launchctl bootstrap: %s", out)
+	return fmt.Errorf("launchctl bootstrap: %s", bytes.TrimSpace(out))
 }
 
 func (s Service) writeDefinition() (bool, error) {
@@ -188,7 +188,7 @@ func (s Service) Install() error { return s.change(false) }
 
 // Restart refait le chemin d'une installation avec le binaire en place, et force la relance.
 func (s Service) Restart() error {
-	s.Source = s.Binary()
+	s.Source, s.KeepWiring = s.Binary(), true
 	if _, err := os.Stat(s.Source); err != nil {
 		return fmt.Errorf("passerelle non installée : %w", err)
 	}
