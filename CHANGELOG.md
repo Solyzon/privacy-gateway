@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.3
+
+- Dans une image large, un nom écrit dans une colonne est masqué même quand la colonne voisine est proche.
+- 145 prénoms étrangers courants de plus sont reconnus dans les images (Yuki, Wei, Kwame, Dmitri, Ananya).
+
 ## 0.15.2
 
 - Une coupure réseau ou DNS de moins de 5 minutes ne fait plus échouer les sessions : la requête attend, puis repart toute seule.

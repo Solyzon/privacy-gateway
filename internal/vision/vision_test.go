@@ -160,3 +160,19 @@ func TestTouchLoadsTheReaderAndRestKeepsItWhileThereIsActivity(t *testing.T) {
 		t.Fatal("reader still loaded after the silence")
 	}
 }
+
+func TestTheCellsOfAWideRowStayApart(t *testing.T) {
+	raw, err := os.ReadFile("testdata/columns.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = reader(t).Redact(base64.StdEncoding.EncodeToString(raw), false, func(texts []Text) Choice {
+		if len(texts) != 1 || !strings.Contains(texts[0].Value, "\nCamille Durand   Sur place") {
+			t.Errorf("cells run together: %+v", texts)
+		}
+		return Choice{}
+	}, func(Box, string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -52,6 +52,7 @@ func recognize(_ image: CGImage, page: Int, codes withCodes: Bool = true) throws
 	codes.symbologies = [.qr, .aztec, .dataMatrix, .pdf417]
 	try VNImageRequestHandler(cgImage: image).perform(withCodes ? [words, codes] : [words])
 
+	let width = CGFloat(image.width), height = CGFloat(image.height)
 	var rows: [[VNRecognizedTextObservation]] = []
 	for line in (words.results ?? []).sorted(by: { $0.boundingBox.midY > $1.boundingBox.midY }) {
 		if let last = rows.last?.last, abs(last.boundingBox.midY - line.boundingBox.midY) < min(last.boundingBox.height, line.boundingBox.height) / 2 {
@@ -67,7 +68,7 @@ func recognize(_ image: CGImage, page: Int, codes withCodes: Bool = true) throws
 		for line in row.sorted(by: { $0.boundingBox.minX < $1.boundingBox.minX }) {
 			guard let read = line.topCandidates(1).first else { continue }
 			if let right {
-				let gap = line.boundingBox.minX - right > 2 * line.boundingBox.height ? "   " : " "
+				let gap = (line.boundingBox.minX - right) * width > 2 * line.boundingBox.height * height ? "   " : " "
 				text += gap
 				length += gap.count
 			}

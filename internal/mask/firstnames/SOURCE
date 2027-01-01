@@ -3,3 +3,4 @@ Pris le 01/01/2027, CC0 1.0. Prénoms courants de chaque pays, écriture locale 
 Insee, fichier des prénoms 2022, https://www.insee.fr/fr/statistiques/fichier/7633685/nat2022_csv.zip
 sha256 c13b45e770c684b3c8531f28b6e3eae62194dc6dc86205fa17e4c6447b01b81d, pris le 01/01/2027, Licence Ouverte 2.0. Prénoms donnés au moins 300 fois de 1900 à 2022.
 Les deux listes réunies, en minuscules et sans accent, sans les mots de moins de trois lettres, « claude » retiré.
+Complétées à la main de 145 prénoms courants romanisés (japonais, chinois, coréen, vietnamien, indien, africain, russe, maghrébin), sans ceux qui se lisent comme un mot de titre.
