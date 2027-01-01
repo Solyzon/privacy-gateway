@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/Solyzon/privacy-gateway/internal/mask"
@@ -88,9 +89,10 @@ type Reader struct {
 	dir  string
 	used atomic.Int64
 
-	// loaded et resume se lisent sans attendre une préparation en cours.
-	loaded atomic.Bool
-	resume atomic.Int64
+	// loaded, resume et patience se lisent sans attendre une préparation en cours. patience est l'heure où les images cessent d'attendre le chargement.
+	loaded   atomic.Bool
+	resume   atomic.Int64
+	patience atomic.Int64
 
 	mu       sync.Mutex
 	failures int
@@ -166,14 +168,38 @@ func (r *Reader) prepare() error {
 
 func (r *Reader) paused() bool { return time.Now().UnixNano() < r.resume.Load() }
 
-// settle attend un peu un lecteur qui se charge. macOS recompile parfois son modèle pendant une minute ou plus : la requête n'attend pas jusque-là, et la préparation continue sans elle.
+// Ready dit qu'une image serait lue sans attendre.
+func (r *Reader) Ready() bool { return r.loaded.Load() && !r.paused() }
+
+// settle attend un peu un lecteur qui se charge. macOS recompile parfois son modèle pendant une minute ou plus : la requête n'attend pas jusque-là, et la préparation continue sans elle. Le délai est commun à toutes les images d'un même chargement.
 func (r *Reader) settle(wait time.Duration) bool {
-	for end := time.Now().Add(wait); !r.loaded.Load(); time.Sleep(20 * time.Millisecond) {
-		if r.Touch(); r.paused() || time.Now().After(end) {
+	for ; !r.loaded.Load(); time.Sleep(20 * time.Millisecond) {
+		r.patience.CompareAndSwap(0, time.Now().Add(wait).UnixNano())
+		if r.Touch(); r.paused() || time.Now().UnixNano() > r.patience.Load() {
 			return false
 		}
 	}
+	r.patience.Store(0)
 	return true
+}
+
+// Prepare fait préparer par macOS le modèle d'un lecteur que ce poste n'a encore jamais lancé, puis l'arrête.
+func (r *Reader) Prepare(limit time.Duration) error {
+	if !r.Available() {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	path, _, err := r.program()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	defer r.stop()
+	_, err = r.ask(request{Op: "warm"}, limit)
+	return err
 }
 
 // Redact lit un fichier, demande à choose les passages à cacher, relit chacun à part pour que label le confirme et donne ce qui s'écrit à sa place (vide pour le laisser), floute les visages demandés, et rend le fichier noirci, vide quand rien n'est à cacher.
@@ -275,6 +301,11 @@ func (r *Reader) ask(q request, timeout time.Duration) (answer, error) {
 	if !r.Available() || r.paused() {
 		return answer{}, ErrUnavailable
 	}
+	release, mine := readAlone(timeout)
+	defer release()
+	if !mine {
+		return answer{}, ErrUnavailable
+	}
 	a, err := r.exchange(q, timeout)
 	died := err != nil && !errors.Is(err, errTimeout)
 	if died && (q.Op == "warm" || q.Op == "read") {
@@ -328,6 +359,26 @@ func (r *Reader) exchange(q request, timeout time.Duration) (answer, error) {
 	r.idle.Reset(idleAfter)
 	var a answer
 	return a, json.Unmarshal(raw, &a)
+}
+
+// readAlone réserve la lecture à un seul lecteur du poste à la fois, chargement compris : macOS fait échouer deux lectures simultanées, même de programmes différents (ancienne et nouvelle passerelle d'une mise à jour, essais).
+func readAlone(wait time.Duration) (release func(), mine bool) {
+	release = func() {}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return release, true
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "privacy-gateway-reader.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return release, true
+	}
+	for end := time.Now().Add(wait); syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			lock.Close()
+			return release, false
+		}
+	}
+	return func() { lock.Close() }, true
 }
 
 func (r *Reader) start() error {

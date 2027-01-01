@@ -32,6 +32,22 @@ func TestTheReaderIsCompiledFromTheseSources(t *testing.T) {
 	}
 }
 
+func TestImagesShareOneWaitForTheReader(t *testing.T) {
+	r := New(t.TempDir())
+	r.mu.Lock()
+	if r.settle(200 * time.Millisecond) {
+		t.Fatal("a reader still loading is ready")
+	}
+	start := time.Now()
+	if r.settle(time.Minute); time.Since(start) > 100*time.Millisecond {
+		t.Fatal("the second image waited again")
+	}
+	r.loaded.Store(true)
+	if !r.settle(0) || r.patience.Load() != 0 {
+		t.Fatal("the next loading would not be waited for")
+	}
+}
+
 func reader(t *testing.T) *Reader {
 	if runtime.GOOS != "darwin" {
 		t.Skip("lecture des images sur macOS seulement")

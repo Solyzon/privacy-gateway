@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+- Une image envoyée pendant que le lecteur se chargeait partait en clair pour toute la session : elle est relue dès que le lecteur est prêt.
+- Plusieurs images n'attendent plus 15 secondes chacune quand le lecteur se charge, mais 15 secondes en tout.
+- Pendant une mise à jour, l'ancienne et la nouvelle passerelle ne se gênent plus pour lire les images, et le nouveau lecteur est prêt avant la bascule.
+
 ## 0.17.0
 
 - Dans la fenêtre des images, un clic sur un passage le corrige : « Ne plus masquer » pour un passage caché à tort, « Toujours masquer » pour un oubli. La commande `privacy-gateway show` fait le premier geste depuis le terminal.

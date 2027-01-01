@@ -3,10 +3,12 @@ package gateway
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Solyzon/privacy-gateway/internal/body"
@@ -17,6 +19,7 @@ import (
 const (
 	verdictLimit = 4000
 	verdictBytes = 64 << 20
+	retryAfter   = 10 * time.Minute
 )
 
 type verdict struct {
@@ -26,6 +29,14 @@ type verdict struct {
 	doubts  []mask.Doubt
 	hidden  map[mask.Kind]int
 	spots   []Spot
+	// missed donne l'heure où l'image n'a pas pu être lue, et failures combien de fois le lecteur, prêt, a échoué sur elle.
+	missed   time.Time
+	failures int
+}
+
+// again dit qu'une image partie sans lecture mérite un nouvel essai : tout de suite si le lecteur n'était pas prêt, plus tard s'il échoue sur elle, car un disque plein le fait échouer aussi.
+func (v verdict) again(ready bool) bool {
+	return !v.missed.IsZero() && ready && (v.failures < 2 || time.Since(v.missed) > retryAfter)
 }
 
 type verdictKey = [32]byte
@@ -80,12 +91,14 @@ func (f *files) check(ctx context.Context, session string, table *mask.Table) fu
 		}
 		key := sha256.Sum256([]byte(session + "\x00" + table.ChoicesID() + "\x00" + file.Data))
 		v, ok := f.get(key)
-		if !ok {
+		if !ok || v.again(f.reader.Ready()) {
 			if ctx.Err() != nil {
 				return body.Checked{}
 			}
+			failures := v.failures
 			passed := table.Watch(func() { v = f.read(file, table) })
 			v.passed = passed
+			v.failures += failures
 			f.watch.image(session, file.Data, v.doubts)
 			f.seen.add(file, v)
 			v.spots = nil
@@ -289,7 +302,11 @@ func (f *files) read(file body.File, table *mask.Table) verdict {
 		return label
 	})
 	if err != nil {
-		return verdict{}
+		missed := verdict{missed: time.Now()}
+		if !errors.Is(err, vision.ErrUnavailable) {
+			missed.failures = 1
+		}
+		return missed
 	}
 	if identity && data != "" {
 		v.checked.Tokens = append(v.checked.Tokens, identityNote)

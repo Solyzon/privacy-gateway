@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Solyzon/privacy-gateway/internal/body"
 	"github.com/Solyzon/privacy-gateway/internal/mask"
@@ -121,6 +123,37 @@ func TestAKeyThatCannotBeReadExactlyIsHiddenWithoutPlaceholder(t *testing.T) {
 	v := f.read(body.File{Kind: "image", Data: base64.StdEncoding.EncodeToString(raw)}, table)
 	if v.checked.Data == "" || len(v.values) != 0 || !slices.Equal(v.checked.Tokens, []string{blindNote}) {
 		t.Fatal("hidden:", v.checked.Data != "", "values:", len(v.values), "notes:", v.checked.Tokens)
+	}
+}
+
+func TestAMissedImageIsReadOnceTheReaderIsReady(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("lecture des images sur macOS seulement")
+	}
+	f := newFiles(t.TempDir())
+	f.reader, f.watch, f.seen = vision.Shared(), &watch{}, &seen{}
+	defer f.reader.Close()
+	table := mask.New(make([]byte, 32)).NewTable()
+	page := body.File{Kind: "PDF", Data: base64.StdEncoding.EncodeToString(vision.SamplePDF("Contact : zoe.quint" + "@orange.fr"))}
+	key := sha256.Sum256([]byte("s\x00" + table.ChoicesID() + "\x00" + page.Data))
+	check := f.check(t.Context(), "s", table)
+	f.put(key, verdict{missed: time.Now()})
+	if check(page).Read {
+		t.Fatal("an unready reader was waited for")
+	}
+	if err := f.reader.Warm(); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(page); !got.Read || got.Data == "" {
+		t.Fatal("the missed page still leaves unread")
+	}
+	f.put(key, verdict{missed: time.Now(), failures: 2})
+	if check(page).Read {
+		t.Fatal("a page that makes the reader fail is tried again at once")
+	}
+	f.put(key, verdict{missed: time.Now().Add(-2 * retryAfter), failures: 2})
+	if !check(page).Read {
+		t.Fatal("a page missed on a full disk is never read again")
 	}
 }
 
