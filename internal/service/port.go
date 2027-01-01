@@ -2,7 +2,6 @@
 package service
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Solyzon/privacy-gateway/internal/access"
+	"github.com/Solyzon/privacy-gateway/internal/audit"
 )
 
 const (
@@ -82,26 +83,14 @@ func (s Service) listenerIsMine(port string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	local, uid := fmt.Sprintf(":%04X", n), strconv.Itoa(os.Getuid())
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		f, err := os.Open(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		lines, found := bufio.NewScanner(f), false
-		for lines.Scan() {
-			if v := strings.Fields(lines.Text()); len(v) > 7 && strings.HasSuffix(v[1], local) && v[3] == "0A" && v[7] == uid {
-				found = true
-			}
-		}
-		if err := errors.Join(lines.Err(), f.Close()); err != nil || found {
-			return found, err
-		}
+	sockets, err := audit.ProcSockets("/proc")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	return false, nil
+	uid := strconv.Itoa(os.Getuid())
+	return slices.ContainsFunc(sockets, func(k audit.Socket) bool {
+		return int(k.Local.Port()) == n && k.State == audit.Listening && k.UID == uid
+	}), err
 }
 
 // choosePort garde le port en place s'il est libre ou à cette personne, sinon prend le suivant qui est libre.

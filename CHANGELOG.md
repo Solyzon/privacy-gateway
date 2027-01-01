@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- Sous Linux, un poste sans `lsof` n'est plus déclaré « contourné » : les connexions sont lues dans `/proc`.
+
 ## 0.12.0
 
 - L'icône de la barre des menus du Mac arrive avec la publication : `privacy-gateway menubar install` la pose, la vérification quotidienne la tient à jour, `menubar remove` et `uninstall` la retirent.

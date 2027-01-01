@@ -22,7 +22,7 @@ import (
 	"github.com/Solyzon/privacy-gateway/internal/service"
 )
 
-var version = "0.12.0"
+var version = "0.12.1"
 
 const usage = `privacy-gateway serve | install [--keep-wiring] | uninstall [--purge] | update [--check | --auto=on|off] | status [--json] | menubar install [zip] | menubar remove | audit [--json] | stats | journal summary|export|import --account <uuid> | notice --session <id> | version`
 
@@ -178,7 +178,20 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 		return string(out), nil
 	}
 	_, port, _ := net.SplitHostPort(svc.Addr)
-	pidOut, _ := lsof("-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-t")
+	var gatewayPID string
+	var connections func() ([]audit.Conn, error)
+	if svc.OS == "linux" {
+		conns, listener, err := audit.ProcConnections("/proc", port)
+		gatewayPID = listener
+		connections = func() ([]audit.Conn, error) { return conns, err }
+	} else {
+		pidOut, _ := lsof("-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-t")
+		gatewayPID = strings.TrimSpace(pidOut)
+		connections = func() ([]audit.Conn, error) {
+			out, err := lsof("-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn")
+			return audit.ParseLsof(out), err
+		}
+	}
 	damaged, _ := filepath.Glob(filepath.Join(svc.Home, "key"+gateway.DamagedKey+"*"))
 	last, closeDB, err := gateway.LastRequests(svc.Home)
 	if err != nil {
@@ -186,15 +199,12 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 	}
 	defer closeDB()
 	return audit.Run(audit.Env{
-		WantURL:    svc.URL(),
-		Unwired:    svc.Unwired,
-		ProcessURL: os.Getenv(service.BaseURLKey),
-		Running:    svc.Running,
-		Healthy:    func() bool { return svc.Alive(healthLimit) },
-		Connections: func() ([]audit.Conn, error) {
-			out, err := lsof("-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pcn")
-			return audit.ParseLsof(out), err
-		},
+		WantURL:      svc.URL(),
+		Unwired:      svc.Unwired,
+		ProcessURL:   os.Getenv(service.BaseURLKey),
+		Running:      svc.Running,
+		Healthy:      func() bool { return svc.Alive(healthLimit) },
+		Connections:  connections,
 		AnthropicIPs: func() ([]string, error) { return net.DefaultResolver.LookupHost(ctx, "api.anthropic.com") },
 		OpenAIIPs: func() ([]string, error) {
 			var all []string
@@ -211,7 +221,7 @@ func auditFindings(ctx context.Context, svc service.Service, healthLimit time.Du
 			provider, _, _ := service.CodexState(svc.CodexConfig())
 			return svc.CodexUsed(), provider
 		},
-		GatewayPID:  strings.TrimSpace(pidOut),
+		GatewayPID:  gatewayPID,
 		StatusLog:   svc.StatusLog(),
 		DamagedKeys: damaged,
 		LastRequest: last,
